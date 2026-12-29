@@ -21,9 +21,11 @@ Blood ist auf 0.0.26 festgeschrieben. Links auf Blood zeigen auf den Commit dies
 
 ## Decisions
 
-### 1. Eigenes Paket `clotho`, die Oberfläche kommt später als zweites Paket
+### 1. Eigenes Paket `clotho_core`, die Oberfläche kommt später als Paket `clotho`
 
-`pkg/clotho` hängt nur von der Standardbibliothek ab und verlangt keine Rechte (`caps: []`). `ui` enthält nativen Code und verlangt von jedem Nutzer `allow_ffi`, wie [`spikes/canvas/package.blood`](../../../spikes/canvas/package.blood) zeigt. Wer nur den Graphen braucht, soll das nicht erlauben müssen.
+`pkg/clotho_core` hängt nur von der Standardbibliothek ab und verlangt keine Rechte (`caps: []`). `ui` enthält nativen Code und verlangt von jedem Nutzer `allow_ffi`, wie [`spikes/canvas/package.blood`](../../../spikes/canvas/package.blood) zeigt. Wer nur den Graphen braucht, soll das nicht erlauben müssen.
+
+Die Namen folgen React Flow: Die meisten binden [`@xyflow/react`](https://github.com/xyflow/xyflow/blob/main/packages/react/package.json) ein, das den Kern [`@xyflow/system`](https://github.com/xyflow/xyflow/tree/main/packages/system) mitbringt. Deshalb bekommt das Paket mit der Oberfläche den kurzen Namen. Anders als dort enthält unser Kern nichts, was an einen Browser gebunden ist, und darf auch allein genutzt werden.
 
 Alternative: ein Paket für alles. Das wäre einfacher einzubinden, schlösse aber Server und Terminal aus.
 

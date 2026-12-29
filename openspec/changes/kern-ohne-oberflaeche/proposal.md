@@ -6,7 +6,7 @@ Der Prototyp hat gezeigt, dass Bloods `ui` für Clotho trägt, aber sein Datenmo
 
 ## What Changes
 
-- Ein neues Paket `clotho` ohne Abhängigkeit von `ui` entsteht. Es läuft damit auch in Tests, auf Servern und später im Terminal.
+- Ein neues Paket `clotho_core` ohne Abhängigkeit von `ui` entsteht. Es läuft damit auch in Tests, auf Servern und später im Terminal.
 - **Graph:** Knoten mit Position, Größe, Anschlüssen und eigenen Daten der Anwendung, Kanten zwischen Anschlüssen, dauerhaft gültige Kennungen und Regeln für erlaubte Verbindungen.
 - **Rückgängig und Wiederholen:** Jede Änderung am Graphen ist umkehrbar. Zusammengehörige Änderungen, etwa ein ganzer Ziehvorgang, zählen als ein Schritt.
 - **Auswahl:** einzelne und mehrere Knoten und Kanten, Auswahl per Rechteck, Löschen der Auswahl.
@@ -36,6 +36,6 @@ Keine. `node-canvas` aus dem Change `canvas-machbarkeit` beschreibt das Verhalte
 
 ## Impact
 
-- **Code:** neues Paket unter `pkg/clotho/` und ein Beispiel unter `examples/kern/`, beide als Mitglieder in `workspace.blood`.
+- **Code:** neues Paket unter `pkg/clotho_core/` und ein Beispiel unter `examples/kern/`, beide als Mitglieder in `workspace.blood`.
 - **Abhängigkeiten:** keine neuen. Das Paket braucht nur Bloods Standardbibliothek in Version 0.0.26 und keine Systemrechte.
-- **Folge-Changes:** Der Canvas für Desktop und Web baut auf diesem Kern auf und ersetzt den Prototyp.
+- **Folge-Changes:** Der Canvas für Desktop und Web baut auf diesem Kern auf und ersetzt den Prototyp. Er bekommt den Paketnamen `clotho`.

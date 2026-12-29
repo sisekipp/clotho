@@ -2,7 +2,7 @@
 
 ## 1. Paket und Graph
 
-- [ ] 1.1 `pkg/clotho` ohne Abhängigkeiten und Rechte sowie `examples/kern` als zweites Paket anlegen; fertig, wenn `blood check` durchläuft und das Beispiel einen `Editor` mit eigenen Daten erzeugt
+- [ ] 1.1 `pkg/clotho_core` ohne Abhängigkeiten und Rechte sowie `examples/kern` als zweites Paket anlegen; fertig, wenn `blood check` durchläuft und das Beispiel einen `Editor` mit eigenen Daten erzeugt
 - [ ] 1.2 Knoten mit Anschlüssen hinzufügen, lesen, verschieben und in Größe und Daten ändern; fertig, wenn Tests zu „Knoten mit eigenen Daten“ und „Dauerhafte Kennungen“ bestehen
 - [ ] 1.3 Verbindungen prüfen und anlegen, mit Regel der Anwendung und Vorabprüfung; fertig, wenn es für jeden Ablehnungsgrund einen Test gibt und dieser besteht
 - [ ] 1.4 Knoten, Kanten und Anschlüsse in einem Durchlauf entfernen; fertig, wenn Tests zu „Keine hängenden Kanten“ und „Feste Reihenfolge“ bestehen
