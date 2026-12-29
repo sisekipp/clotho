@@ -31,7 +31,7 @@ Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)
 | | What | State |
 |---|---|---|
 | [**Feasibility**](openspec/changes/canvas-machbarkeit/proposal.md) | 500 nodes to drag, zoom and connect, on the desktop and in the browser | [Prototype measured](docs/machbarkeit.md) |
-| [**Core**](openspec/changes/kern-ohne-oberflaeche/proposal.md) | Graph, viewport, selection, undo | [In progress](pkg/clotho_core) |
+| [**Core**](openspec/changes/archive/2026-12-29-kern-ohne-oberflaeche/proposal.md) | Graph, viewport, selection, undo | [Done](pkg/clotho_core) |
 | **Canvas** | Custom nodes, handles, edges, pan and zoom | Later |
 | **Extras** | Minimap, controls, automatic layout | Later |
 

@@ -1,6 +1,6 @@
 # Messbericht zum Kern
 
-Stand: 30. Dezember 2026, Commit [`88b8329`](https://github.com/sisekipp/clotho/tree/88b8329), Blood 0.0.26. Gehört zum Change [`kern-ohne-oberflaeche`](../openspec/changes/kern-ohne-oberflaeche/proposal.md).
+Stand: 30. Dezember 2026, Commit [`88b8329`](https://github.com/sisekipp/clotho/tree/88b8329), Blood 0.0.26. Gehört zum Change [`kern-ohne-oberflaeche`](../openspec/changes/archive/2026-12-29-kern-ohne-oberflaeche/proposal.md).
 
 **Ergebnis:** Der Kern hält alle Zeitgrenzen der Specs ein, und alle 31 Tests bestehen auf dem Mac und unter Linux.
 
