@@ -1,0 +1,10 @@
+/// Browser entry point, built as a WebAssembly cdylib.
+Package {
+    name: "clotho_spike_web"
+    deps: [
+        Dep { name: "clotho_spike" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.web", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*", "bench_*", "state_*"] }
+}

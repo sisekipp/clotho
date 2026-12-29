@@ -82,12 +82,12 @@ workspace.blood          Compiler 0.0.26 festgeschrieben
 spikes/canvas/
   model.blood            Zustand und Rechenlogik
   view.blood             draw und on
-  desktop.blood          Einstieg Desktop
-  web.blood, web/        Einstieg Browser mit HTML und JavaScript
+  desktop/               Einstieg Desktop und Messprogramm
+  web/                   Einstieg Browser mit HTML, JavaScript und Messung
 docs/machbarkeit.md      Messbericht
 ```
 
-Der Browser-Einstieg folgt Bloods eigenem Beispiel [`tools/ui-preview`](https://github.com/anomalyco/blood/blob/v0.0.26/tools/ui-preview/README.md). Übernehmen wir daraus Code, übernehmen wir auch den MIT-Lizenzhinweis.
+Desktop und Browser sind eigene Pakete im Workspace, weil der Browser-Build Exporte braucht und das Desktop-Paket nicht im WebAssembly landen soll. Der Browser-Einstieg folgt Bloods eigenem Beispiel [`tools/ui-preview`](https://github.com/anomalyco/blood/blob/v0.0.26/tools/ui-preview/README.md). Übernehmen wir daraus Code, übernehmen wir auch den MIT-Lizenzhinweis.
 
 ### 7. Entscheidungsregel
 

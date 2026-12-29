@@ -1,0 +1,128 @@
+/// Draws a `State` with `ui` and turns its input into `Msg`s.
+namespace clotho_spike
+
+/// A cubic edge takes at most 16 strokes and a canvas holds 256.
+pub const EDGES_PER_CANVAS: u64 = 16
+
+priv struct Curve { a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, d: ui.canvas.Pt }
+
+priv fn pt(p: Vec2) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x, p.y) }
+
+/// The curve between two view points, leaving and arriving horizontally.
+priv fn curve(from: Vec2, to: Vec2, zoom: f32) -> Curve {
+    let half = std.f32.abs(to.x - from.x) * 0.5
+    let least = 30.0 * zoom
+    let bend = if half > least { half } else { least }
+    Curve {
+        a: pt(from)
+        b: ui.canvas.Pt.new(from.x + bend, from.y)
+        c: ui.canvas.Pt.new(to.x - bend, to.y)
+        d: pt(to)
+    }
+}
+
+/// Whether the hull of the control points touches the view.
+priv fn Curve.visible(k: Curve, w: f32, h: f32) -> bool {
+    let left = std.num.min(std.num.min(k.a.x, k.b.x), std.num.min(k.c.x, k.d.x))
+    let right = std.num.max(std.num.max(k.a.x, k.b.x), std.num.max(k.c.x, k.d.x))
+    let top = std.num.min(k.a.y, k.d.y)
+    let bottom = std.num.max(k.a.y, k.d.y)
+    right >= 0.0 && left <= w && bottom >= 0.0 && top <= h
+}
+
+priv fn edge_style(zoom: f32, alpha: f32) -> ui.canvas.StrokeStyle {
+    let width = if zoom < 0.5 { 1.0 } else { 2.0 * zoom }
+    ui.canvas.StrokeStyle { width, ..ui.canvas.StrokeStyle.plain(ui.Color.srgb(150, 150, 165, alpha)) }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let w = v.width()
+    let h = v.height()
+    let root = v.style(ui.Style { bg: .Some(t.bg), clip_children: true })
+    v.stack("canvas", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+        v.rect("pane", ui.Box { w: .Fill, h: .Fill })
+        v.on_drag { ev => .Some(.Pan { phase: phase_of(ev.kind), start: start_of(ev), at: at_of(ev) }) }
+        edges(s, mut v, w, h)
+        nodes(s, mut v, w, h)
+        preview(s, mut v, w, h)
+    }
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move ev =>
+        match ev.kind {
+            .Wheel { dx: _, dy, precise: _ } => .Send(.Zoom { at: Vec2 { x: ev.x, y: ev.y }, dy })
+            _ => .Pass
+        }
+    }
+}
+
+pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    s.apply(m)
+    cmds
+}
+
+priv fn phase_of(k: ui.DragKind) -> Phase {
+    match k { .Start => .Start, .Move => .Move, .End => .End, .Cancel => .Cancel }
+}
+
+priv fn start_of(ev: ui.DragEvent) -> Vec2 { Vec2 { x: ev.start_x, y: ev.start_y } }
+
+priv fn at_of(ev: ui.DragEvent) -> Vec2 { Vec2 { x: ev.x, y: ev.y } }
+
+priv fn edges(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let curves: Vec<Curve> = []
+    for e in s.edges {
+        let a = s.viewport.to_view(out_handle(s.nodes[e.from.to_u64()]))
+        let b = s.viewport.to_view(in_handle(s.nodes[e.to.to_u64()]))
+        let k = curve(a, b, s.viewport.zoom)
+        if k.visible(w, h) { curves.push(k) }
+    }
+    let st = edge_style(s.viewport.zoom, 0.8)
+    let n = curves.len()
+    let sheets = (n + EDGES_PER_CANVAS - 1) / EDGES_PER_CANVAS
+    for i in 0..sheets {
+        let first = i * EDGES_PER_CANVAS
+        let last = std.num.min(first + EDGES_PER_CANVAS, n)
+        v.stack_at("edges", i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.canvas_static("sheet", ui.Size { w, h }) { mut c =>
+                for j in first..last { c.cubic_bezier(curves[j].a, curves[j].b, curves[j].c, curves[j].d, st) }
+            }
+        }
+    }
+}
+
+/// Each node hangs from the bottom right corner of a slot that starts at the canvas origin, so it
+/// may stick out to the left and top. `ui` has no other way to place a box at negative x or y.
+priv fn nodes(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let t = ui.Theme.dark()
+    let z = s.viewport.zoom
+    let body = v.style(ui.Style {
+        bg: .Some(t.surface), radius: 8.0, scale: z, anchor_x: 1.0, anchor_y: 1.0
+        pad: ui.Insets.xy(HANDLE_INSET - HANDLE_SIZE * 0.5, 0.0)
+    })
+    let dot = v.style(ui.Style { bg: .Some(ui.Color.srgb(120, 170, 255, 1.0)), radius: HANDLE_SIZE * 0.5 })
+    for i in 0..s.nodes.len() {
+        let p = s.viewport.to_view(s.nodes[i])
+        let right = p.x + NODE_W * z
+        let bottom = p.y + NODE_H * z
+        if right <= 0.0 || bottom <= 0.0 || p.x >= w || p.y >= h { continue }
+        let ix = i.to_u32()
+        v.row_at("slot", i, ui.Box { w: .Fixed(right), h: .Fixed(bottom), justify: .End, align: .End }) { mut v =>
+            v.row("node", ui.Box { style: body, w: .Fixed(NODE_W), h: .Fixed(NODE_H), align: .Center, gap: 6.0 }) { mut v =>
+                v.on_drag { ev => .Some(.DragNode { ix, phase: phase_of(ev.kind), start: start_of(ev), at: at_of(ev) }) }
+                v.rect("in", ui.Box { style: dot, w: .Fixed(HANDLE_SIZE), h: .Fixed(HANDLE_SIZE) })
+                v.text_box("name", "Node ${i}", .Fill, .Hug, ui.StyleId.none())
+                v.rect("out", ui.Box { style: dot, w: .Fixed(HANDLE_SIZE), h: .Fixed(HANDLE_SIZE) })
+                v.on_drag { ev => .Some(.Connect { from: ix, phase: phase_of(ev.kind), at: at_of(ev) }) }
+            }
+        }
+    }
+}
+
+priv fn preview(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
+    if s.gesture is .Connect { from, at } {
+        let a = s.viewport.to_view(out_handle(s.nodes[from.to_u64()]))
+        let k = curve(a, at, s.viewport.zoom)
+        let st = edge_style(s.viewport.zoom, 1.0)
+        v.canvas_static("preview", ui.Size { w, h }) { mut c => c.cubic_bezier(k.a, k.b, k.c, k.d, st) }
+    }
+}

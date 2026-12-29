@@ -1,0 +1,5 @@
+/// Clotho workspace. The compiler is pinned: Blood makes no compatibility promise before 1.0.
+Workspace {
+    members: ["spikes/canvas", "spikes/canvas/desktop", "spikes/canvas/web"]
+    toolchain: "0.0.26"
+}

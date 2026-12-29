@@ -1,0 +1,85 @@
+/// Pans, zooms and drags a node for ten seconds each at 60 inputs per second and prints how long
+/// `ui` takes per frame: route the input, draw, lay out, encode and submit. GPU time is not included.
+namespace clotho_spike_desktop.bench
+
+const TICK_NS: u64 = 16666667
+const FRAMES: u64 = 600
+
+@derive(Copy, Eq, Show)
+enum Scenario { Pan, Zoom, Drag }
+
+priv fn wave(i: u64) -> f32 { std.f32.sin(i.to_f32() / 20.0) }
+
+/// The input for frame `i`; the pointer went down at `from`.
+priv fn input(sc: Scenario, i: u64, from: clotho_spike.Vec2) -> ui.Input {
+    match sc {
+        .Pan => .Move { x: from.x + 60.0 * wave(i), y: from.y + 15.0 * wave(i + 31) }
+        .Zoom => .Wheel { x: from.x, y: from.y, dy: if i % 40 < 20 { -8.0 } else { 8.0 } }
+        .Drag => .Move { x: from.x + 200.0 + 150.0 * wave(i), y: from.y + 200.0 }
+    }
+}
+
+priv fn hundredths(ns: u64) -> str {
+    let h = ns / 10000
+    let rest = h % 100
+    if rest < 10 { "${h / 100}.0${rest}" } else { "${h / 100}.${rest}" }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } { provide { ui.WindowHost } { run_all() } }
+}
+
+priv fn run_all() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    let sh = ui.Window.open(1280.0, 800.0, "Clotho benchmark", .Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    let w = ui.Scene.open<clotho_spike.Msg>(4096, 1280.0, 800.0)
+    let s = clotho_spike.State.demo()
+    s.viewport = clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    for _k in 0..60u64 { frame(s, mut w, mut sh); idle(mut s, mut w, mut sh, 16) }
+    let pane = clotho_spike.Vec2 { x: 640.0, y: 780.0 }
+    // The middle bottom of node 0, clear of its handles.
+    let node = clotho_spike.Vec2 { x: 37.5, y: 49.0 }
+    measure(.Pan, pane, mut s, mut w, mut sh)
+    measure(.Zoom, clotho_spike.Vec2 { x: 640.0, y: 400.0 }, mut s, mut w, mut sh)
+    s.viewport = clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    s.nodes[0] = clotho_spike.Vec2 { x: 0.0, y: 0.0 }
+    w.invalidate()
+    frame(s, mut w, mut sh)
+    measure(.Drag, node, mut s, mut w, mut sh)
+    0u8
+}
+
+priv fn frame(s: clotho_spike.State, mut w: ui.Scene<clotho_spike.Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
+    let kind = w.step_host_with(s, mut sh, clotho_spike.draw)
+    let _ = sh.present(mut w, kind, w.wants_frame_now())
+}
+
+priv fn idle(mut s: clotho_spike.State, mut w: ui.Scene<clotho_spike.Msg>, mut sh: ui.Window, ms: u64) needs { ui.WindowHost } {
+    let ev = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+    let _ = sh.poll_inputs_with(ms, mut ev, mut w, mut s, ui.OutlineText {}, clotho_spike.draw, clotho_spike.on)
+}
+
+priv fn measure(sc: Scenario, from: clotho_spike.Vec2, mut s: clotho_spike.State, mut w: ui.Scene<clotho_spike.Msg>, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Stdio } {
+    if sc != .Zoom { w.input_with(mut s, .Down { x: from.x, y: from.y }, clotho_spike.draw, clotho_spike.on) }
+    let times: Vec<u64> = []
+    let late: u64 = 0
+    let next = std.perf.now_ns()
+    for i in 0..FRAMES {
+        let t0 = std.perf.now_ns()
+        w.input_with(mut s, input(sc, i, from), clotho_spike.draw, clotho_spike.on)
+        frame(s, mut w, mut sh)
+        let t1 = std.perf.now_ns()
+        times.push(t1 - t0)
+        next += TICK_NS
+        if t1 > next { late += 1; next = t1 }
+        while std.perf.now_ns() + 1000000 < next { idle(mut s, mut w, mut sh, 1) }
+    }
+    if sc != .Zoom { w.input_with(mut s, .Up { x: from.x, y: from.y }, clotho_spike.draw, clotho_spike.on) }
+    times.sort()
+    let sum: u64 = 0
+    for t in times { sum += t }
+    let p95 = times[FRAMES * 95 / 100 - 1]
+    let max = times[FRAMES - 1]
+    std.sys.Stdio.eprintln("${sc}: mean ${hundredths(sum / FRAMES)} ms, p95 ${hundredths(p95)} ms, max ${hundredths(max)} ms, late ${late} of ${FRAMES}")
+}

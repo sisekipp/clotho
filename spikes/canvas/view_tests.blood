@@ -1,0 +1,149 @@
+/// Drives the real `ui` layout and input routing without a window.
+namespace clotho_spike
+
+priv fn close(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.05 }
+
+priv fn scene() -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    w.prefer(.Instant)
+    w
+}
+
+priv fn node_id(i: u64) -> ui.Id { ui.key("canvas").child("slot").index(i).child("node") }
+
+priv fn frame(s: State, mut w: ui.Scene<Msg>, mut sh: ui.Window) {
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+priv fn drag(mut s: State, mut w: ui.Scene<Msg>, a: Vec2, b: Vec2) {
+    w.input_with(mut s, .Down { x: a.x, y: a.y }, draw, on)
+    w.input_with(mut s, .Move { x: b.x, y: b.y }, draw, on)
+    w.input_with(mut s, .Up { x: b.x, y: b.y }, draw, on)
+}
+
+test "a node hangs over the top left corner at every zoom and can be grabbed there" {
+    for zoom in [0.5f32, 1.0, 2.5] {
+        let s = State.new()
+        s.nodes.push(Vec2 { x: 0.0, y: 0.0 })
+        s.viewport = Viewport { x: -20.0, y: -10.0, zoom }
+        let w = scene()
+        let sh = ui.Window.headless(.Dark)
+        frame(s, mut w, mut sh)
+        let .Some(r) = w.rect_of(node_id(0)) else { assert false; return }
+        assert close(r.x, -20.0) && close(r.y, -10.0)
+        assert close(r.w, NODE_W * zoom) && close(r.h, NODE_H * zoom)
+        // Close to the bottom, clear of both handles.
+        let a = Vec2 { x: r.x + r.w * 0.5, y: r.y + r.h - 2.0 }
+        drag(mut s, mut w, a, Vec2 { x: a.x + 50.0, y: a.y })
+        assert close(s.nodes[0].x, 50.0 / zoom)
+    }
+}
+
+test "a node outside the view is not drawn and leaves the pane free" {
+    let s = State.new()
+    s.nodes.push(Vec2 { x: -200.0, y: 0.0 })
+    let w = scene()
+    let sh = ui.Window.headless(.Dark)
+    frame(s, mut w, mut sh)
+    assert w.rect_of(node_id(0)) is .None
+    drag(mut s, mut w, Vec2 { x: 5.0, y: 5.0 }, Vec2 { x: 25.0, y: 5.0 })
+    assert close(s.viewport.x, 20.0) && s.nodes[0].x == -200.0
+}
+
+test "the wheel zooms around the pointer, also over a node" {
+    let s = State.new()
+    s.nodes.push(Vec2 { x: 100.0, y: 100.0 })
+    let w = scene()
+    let sh = ui.Window.headless(.Dark)
+    frame(s, mut w, mut sh)
+    let at = Vec2 { x: 170.0, y: 140.0 }
+    let before = s.viewport.to_world(at)
+    w.input_with(mut s, .Wheel { x: at.x, y: at.y, dy: -100.0 }, draw, on)
+    let after = s.viewport.to_world(at)
+    assert s.viewport.zoom > 1.4 && close(before.x, after.x) && close(before.y, after.y)
+}
+
+test "dragging from an output to an input connects the nodes" {
+    let s = State.new()
+    s.nodes.push(Vec2 { x: 20.0, y: 20.0 })
+    s.nodes.push(Vec2 { x: 300.0, y: 200.0 })
+    s.viewport = Viewport { zoom: 1.5 }
+    let w = scene()
+    let sh = ui.Window.headless(.Dark)
+    frame(s, mut w, mut sh)
+    let a = s.viewport.to_view(out_handle(s.nodes[0]))
+    let b = s.viewport.to_view(in_handle(s.nodes[1]))
+    w.input_with(mut s, .Down { x: a.x, y: a.y }, draw, on)
+    w.input_with(mut s, .Move { x: b.x, y: b.y }, draw, on)
+    assert s.gesture is .Connect { from: _, at: _ }
+    frame(s, mut w, mut sh)
+    assert sh.core.fb.strokes.len() > 0
+    w.input_with(mut s, .Up { x: b.x, y: b.y }, draw, on)
+    frame(s, mut w, mut sh)
+    assert s.edges.len() == 1 && s.edges[0] == Edge { from: 0, to: 1 }
+    assert s.nodes[0] == Vec2 { x: 20.0, y: 20.0 }
+}
+
+test "all 600 edges are drawn when the whole graph is visible" {
+    let s = State.demo()
+    s.viewport = Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    let w = scene()
+    let sh = ui.Window.headless(.Dark)
+    frame(s, mut w, mut sh)
+    let decl = w.slab.v.decl
+    let dropped: u64 = 0
+    for c in decl.canvases { dropped += c.dropped.to_u64() }
+    assert dropped == 0
+    assert decl.canvases.len() == 38
+    assert sh.core.fb.strokes.len() >= 600
+    // Zoomed in, every edge bends the most and costs the most strokes.
+    s.viewport = Viewport { x: -4000.0, y: -2000.0, zoom: MAX_ZOOM }
+    frame(s, mut w, mut sh)
+    for c in w.slab.v.decl.canvases { assert c.dropped == 0 }
+}
+
+test "edges follow a dragged node in the same frame" {
+    let s = State.new()
+    s.nodes.push(Vec2 { x: 20.0, y: 20.0 })
+    s.nodes.push(Vec2 { x: 400.0, y: 300.0 })
+    s.edges.push(Edge { from: 0, to: 1 })
+    let w = scene()
+    let sh = ui.Window.headless(.Dark)
+    frame(s, mut w, mut sh)
+    drag(mut s, mut w, Vec2 { x: 90.0, y: 62.0 }, Vec2 { x: 190.0, y: 162.0 })
+    frame(s, mut w, mut sh)
+    let .Some(r) = w.rect_of(node_id(0)) else { assert false; return }
+    let first = w.slab.v.decl.strokes[0]
+    // The bounds include the stroke width and its soft edge, 3 points here.
+    let (left, top, _, _) = ui.canvas.stroke_bounds(first, 0.0, 0.0)
+    let h = out_handle(s.nodes[0])
+    assert close(r.x, 120.0) && close(r.y, 120.0)
+    assert std.f32.abs(left - h.x) < 4.0 && std.f32.abs(top - h.y) < 4.0
+}
+
+/// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
+/// Update both when the demo graph or the gestures change.
+pub const REPLAY_DIGEST: u64 = 13108156649144459721
+
+test "the replay ends in the state the browser build must reach" {
+    let s = State.demo()
+    s.viewport = Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    let w = scene()
+    let sh = ui.Window.headless(.Dark)
+    frame(s, mut w, mut sh)
+    // Pan, zoom in twice over the graph, pan node 0 back into view, drag it, connect 0 to 2.
+    drag(mut s, mut w, Vec2 { x: 640.0, y: 780.0 }, Vec2 { x: 600.0, y: 760.0 })
+    frame(s, mut w, mut sh)
+    w.input_with(mut s, .Wheel { x: 100.0, y: 100.0, dy: -120.0 }, draw, on)
+    frame(s, mut w, mut sh)
+    w.input_with(mut s, .Wheel { x: 100.0, y: 100.0, dy: -80.0 }, draw, on)
+    frame(s, mut w, mut sh)
+    drag(mut s, mut w, Vec2 { x: 640.0, y: 799.0 }, Vec2 { x: 940.0, y: 899.0 })
+    frame(s, mut w, mut sh)
+    drag(mut s, mut w, Vec2 { x: 147.0, y: 29.0 }, Vec2 { x: 180.0, y: 50.0 })
+    frame(s, mut w, mut sh)
+    drag(mut s, mut w, Vec2 { x: 218.0, y: 40.0 }, Vec2 { x: 356.0, y: 14.0 })
+    assert s.edges.len() == 601 && s.edges[600] == Edge { from: 0, to: 2 }
+    assert s.digest() == REPLAY_DIGEST
+}
