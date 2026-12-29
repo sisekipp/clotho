@@ -61,3 +61,5 @@ openspec show canvas-machbarkeit                # one of them
 ```
 
 Ideas and questions are welcome in the [issues](https://github.com/sisekipp/clotho/issues).
+
+Clotho is [MIT licensed](LICENSE).
