@@ -1,0 +1,28 @@
+schema: spec-driven
+
+context: |
+  Language: German
+  All artifacts must be written in German.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Projekt: Clotho ist eine Open-Source-Bibliothek für knotenbasierte Oberflächen in der
+  Programmiersprache Blood (https://github.com/anomalyco/blood).
+  Vorbild sind die Konzepte von React Flow (Nodes, Edges, Handles, Viewport). Die API wird
+  passend zu Blood gestaltet und nicht 1:1 kopiert.
+  Zielplattformen zuerst: Desktop und Web. Mobil und Terminal kommen später.
+  Clotho baut auf Bloods Paketen `ui` (Desktop) und `ui.web` (Browser) auf.
+  Blood ist "early pre-alpha" ohne Kompatibilität vor 1.0. Die Compiler-Version ist
+  deshalb festgeschrieben, Upgrades sind eigene Changes.
+  Das Blood-Team nimmt keine Pull Requests von außen an. Fehlt etwas in `ui`, wird es in
+  Clotho umgangen oder als Issue gemeldet, nicht per Fork gepatcht.
+
+skillsScope: project
+
+rules:
+  proposal:
+    - Immer nennen, was ausdrücklich nicht dazugehört.
+  design:
+    - Aussagen über Blood mit einem Link auf die Quelldatei der festgeschriebenen Version belegen.
+    - Trennen, was geprüft wurde und was nur aus dem Quellcode gelesen ist.
+  tasks:
+    - Jede Aufgabe nennt den Befehl oder die Beobachtung, an der man erkennt, dass sie fertig ist.
