@@ -4,6 +4,8 @@ namespace clotho_spike
 /// A cubic edge takes at most 16 strokes and a canvas holds 256.
 pub const EDGES_PER_CANVAS: u64 = 16
 
+const FONT_PT: f32 = 13.0
+
 priv struct Curve { a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, d: ui.canvas.Pt }
 
 priv fn pt(p: Vec2) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x, p.y) }
@@ -56,7 +58,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let zooming = m is .Zoom { at: _, dy: _ }
     s.apply(m)
+    if zooming { cmds.after(std.time.millis(120), .ZoomRest { seq: s.zoom_seq }) }
     cmds
 }
 
@@ -92,14 +96,20 @@ priv fn edges(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// Each node hangs from the bottom right corner of a slot that starts at the canvas origin, so it
 /// may stick out to the left and top. `ui` has no other way to place a box at negative x or y.
+///
+/// Nodes are laid out at `text_zoom`, and `Style.scale` covers only the rest of the zoom. `ui` stretches
+/// finished glyphs when it scales, so text is sharp only at a scale of 1.
 priv fn nodes(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
     let t = ui.Theme.dark()
     let z = s.viewport.zoom
+    let q = s.text_zoom
     let body = v.style(ui.Style {
-        bg: .Some(t.surface), radius: 8.0, scale: z, anchor_x: 1.0, anchor_y: 1.0
-        pad: ui.Insets.xy(HANDLE_INSET - HANDLE_SIZE * 0.5, 0.0)
+        bg: .Some(t.surface), radius: 8.0 * q, scale: z / q, anchor_x: 1.0, anchor_y: 1.0
+        pad: ui.Insets.xy((HANDLE_INSET - HANDLE_SIZE * 0.5) * q, 0.0)
     })
-    let dot = v.style(ui.Style { bg: .Some(ui.Color.srgb(120, 170, 255, 1.0)), radius: HANDLE_SIZE * 0.5 })
+    let size = HANDLE_SIZE * q
+    let dot = v.style(ui.Style { bg: .Some(ui.Color.srgb(120, 170, 255, 1.0)), radius: size * 0.5 })
+    let name = v.style(ui.Style { font: ui.Font.sized(FONT_PT * q, ui.FACE_REGULAR) })
     for i in 0..s.nodes.len() {
         let p = s.viewport.to_view(s.nodes[i])
         let right = p.x + NODE_W * z
@@ -107,11 +117,11 @@ priv fn nodes(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
         if right <= 0.0 || bottom <= 0.0 || p.x >= w || p.y >= h { continue }
         let ix = i.to_u32()
         v.row_at("slot", i, ui.Box { w: .Fixed(right), h: .Fixed(bottom), justify: .End, align: .End }) { mut v =>
-            v.row("node", ui.Box { style: body, w: .Fixed(NODE_W), h: .Fixed(NODE_H), align: .Center, gap: 6.0 }) { mut v =>
+            v.row("node", ui.Box { style: body, w: .Fixed(NODE_W * q), h: .Fixed(NODE_H * q), align: .Center, gap: 6.0 * q }) { mut v =>
                 v.on_drag { ev => .Some(.DragNode { ix, phase: phase_of(ev.kind), start: start_of(ev), at: at_of(ev) }) }
-                v.rect("in", ui.Box { style: dot, w: .Fixed(HANDLE_SIZE), h: .Fixed(HANDLE_SIZE) })
-                v.text_box("name", "Node ${i}", .Fill, .Hug, ui.StyleId.none())
-                v.rect("out", ui.Box { style: dot, w: .Fixed(HANDLE_SIZE), h: .Fixed(HANDLE_SIZE) })
+                v.rect("in", ui.Box { style: dot, w: .Fixed(size), h: .Fixed(size) })
+                v.text_box("name", "Node ${i}", .Fill, .Hug, name)
+                v.rect("out", ui.Box { style: dot, w: .Fixed(size), h: .Fixed(size) })
                 v.on_drag { ev => .Some(.Connect { from: ix, phase: phase_of(ev.kind), at: at_of(ev) }) }
             }
         }

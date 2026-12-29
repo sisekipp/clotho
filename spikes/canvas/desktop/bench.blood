@@ -35,14 +35,14 @@ priv fn run_all() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     defer sh.close()
     let w = ui.Scene.open<clotho_spike.Msg>(4096, 1280.0, 800.0)
     let s = clotho_spike.State.demo()
-    s.viewport = clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    s.look(clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
     for _k in 0..60u64 { frame(s, mut w, mut sh); idle(mut s, mut w, mut sh, 16) }
     let pane = clotho_spike.Vec2 { x: 640.0, y: 780.0 }
     // The middle bottom of node 0, clear of its handles.
     let node = clotho_spike.Vec2 { x: 37.5, y: 49.0 }
     measure(.Pan, pane, mut s, mut w, mut sh)
     measure(.Zoom, clotho_spike.Vec2 { x: 640.0, y: 400.0 }, mut s, mut w, mut sh)
-    s.viewport = clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    s.look(clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
     s.nodes[0] = clotho_spike.Vec2 { x: 0.0, y: 0.0 }
     w.invalidate()
     frame(s, mut w, mut sh)

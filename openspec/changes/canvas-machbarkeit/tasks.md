@@ -3,7 +3,7 @@
 ## 1. Grundgerüst
 
 - [x] 1.1 `workspace.blood` und das Paket unter `spikes/canvas/` mit Compiler 0.0.26, `ui` und `ui.web` anlegen; fertig, wenn `blood check` ohne Fehler durchläuft
-- [ ] 1.2 Leeres Desktop-Fenster öffnen; fertig, wenn `blood run` auf dem Mac ein Fenster zeigt
+- [x] 1.2 Leeres Desktop-Fenster öffnen; fertig, wenn `blood run` auf dem Mac ein Fenster zeigt
 - [ ] 1.3 Dasselbe als WebAssembly bauen und lokal ausliefern; fertig, wenn Chrome dieselbe leere Fläche ohne Fehler in der Konsole zeigt
 
 ## 2. Rechenlogik
@@ -17,6 +17,7 @@
 - [x] 3.1 Knoten über die rechte untere Ecke platzieren, skalieren und außerhalb des sichtbaren Bereichs weglassen; fertig, wenn Tests ohne Fenster die Rechtecke bei negativen Koordinaten und den Zoomstufen 0,5, 1 und 2,5 bestätigen
 - [x] 3.2 Ziehen von Knoten, Verschieben der Ansicht und Zoom mit dem Mausrad anschließen; fertig, wenn Tests mit simulierten Eingaben die Szenarien aus der Spec bestehen
 - [ ] 3.3 Zoom per Trackpad-Pinch im Browser ergänzen; fertig, wenn die Fläche in Chrome zoomt und die Seite dabei ihre Größe behält
+- [ ] 3.4 Schrift nach dem Zoomen in echter Größe rastern; fertig, wenn ein Test unskalierte Schrift bei 0,3, 1 und 2,7 bestätigt und die Schrift auf dem Mac scharf aussieht
 
 ## 4. Kanten
 

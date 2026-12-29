@@ -48,6 +48,13 @@ Der Canvas SHALL mit dem Mausrad zwischen den Zoomstufen 0,1 und 4 zoomen und da
 - **WHEN** die Zoomstufe 4 ist und der Benutzer weiter hineinzoomt
 - **THEN** ändert sich die Ansicht nicht
 
+### Requirement: Scharfe Schrift
+Der Canvas SHALL die Schrift in Knoten bei jeder Zoomstufe scharf darstellen, sobald der Benutzer nicht mehr zoomt.
+
+#### Scenario: Nach dem Zoomen
+- **WHEN** der Benutzer auf eine beliebige Zoomstufe zoomt und dann aufhört
+- **THEN** ist die Schrift nach spätestens 200 Millisekunden in der Größe dieser Zoomstufe gerastert, nicht vergrößert oder verkleinert
+
 ### Requirement: Trefferflächen folgen dem Zoom
 Der Canvas SHALL Knoten und Anschlüsse bei jeder Zoomstufe genau dort auf den Zeiger reagieren lassen, wo sie dargestellt sind.
 

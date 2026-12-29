@@ -26,7 +26,7 @@ test "a node hangs over the top left corner at every zoom and can be grabbed the
     for zoom in [0.5f32, 1.0, 2.5] {
         let s = State.new()
         s.nodes.push(Vec2 { x: 0.0, y: 0.0 })
-        s.viewport = Viewport { x: -20.0, y: -10.0, zoom }
+        s.look(Viewport { x: -20.0, y: -10.0, zoom })
         let w = scene()
         let sh = ui.Window.headless(.Dark)
         frame(s, mut w, mut sh)
@@ -68,7 +68,7 @@ test "dragging from an output to an input connects the nodes" {
     let s = State.new()
     s.nodes.push(Vec2 { x: 20.0, y: 20.0 })
     s.nodes.push(Vec2 { x: 300.0, y: 200.0 })
-    s.viewport = Viewport { zoom: 1.5 }
+    s.look(Viewport { zoom: 1.5 })
     let w = scene()
     let sh = ui.Window.headless(.Dark)
     frame(s, mut w, mut sh)
@@ -87,7 +87,7 @@ test "dragging from an output to an input connects the nodes" {
 
 test "all 600 edges are drawn when the whole graph is visible" {
     let s = State.demo()
-    s.viewport = Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    s.look(Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
     let w = scene()
     let sh = ui.Window.headless(.Dark)
     frame(s, mut w, mut sh)
@@ -98,7 +98,7 @@ test "all 600 edges are drawn when the whole graph is visible" {
     assert decl.canvases.len() == 38
     assert sh.core.fb.strokes.len() >= 600
     // Zoomed in, every edge bends the most and costs the most strokes.
-    s.viewport = Viewport { x: -4000.0, y: -2000.0, zoom: MAX_ZOOM }
+    s.look(Viewport { x: -4000.0, y: -2000.0, zoom: MAX_ZOOM })
     frame(s, mut w, mut sh)
     for c in w.slab.v.decl.canvases { assert c.dropped == 0 }
 }
@@ -128,7 +128,7 @@ pub const REPLAY_DIGEST: u64 = 13108156649144459721
 
 test "the replay ends in the state the browser build must reach" {
     let s = State.demo()
-    s.viewport = Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    s.look(Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
     let w = scene()
     let sh = ui.Window.headless(.Dark)
     frame(s, mut w, mut sh)
@@ -146,4 +146,35 @@ test "the replay ends in the state the browser build must reach" {
     drag(mut s, mut w, Vec2 { x: 218.0, y: 40.0 }, Vec2 { x: 356.0, y: 14.0 })
     assert s.edges.len() == 601 && s.edges[600] == Edge { from: 0, to: 2 }
     assert s.digest() == REPLAY_DIGEST
+}
+
+test "node text is drawn unscaled at rest and settles after a zoom" {
+    let s = State.new()
+    s.nodes.push(Vec2 { x: 100.0, y: 100.0 })
+    let w = scene()
+    let sh = ui.Window.headless(.Dark)
+    for zoom in [0.3f32, 1.0, 2.7] {
+        s.look(Viewport { zoom })
+        frame(s, mut w, mut sh)
+        assert sh.core.fb.runs.len() == 1
+        // Font sizes travel in 64ths of a point.
+        assert std.f32.abs(sh.core.fb.runs[0].size_milli.to_f32() / 64.0 - 13.0 * zoom) < 0.02
+        assert sh.core.fb.runs[0].loose == 0.0
+    }
+    // A small step keeps the glyphs, its timer sharpens them, and an outdated timer does nothing.
+    s.look(Viewport {})
+    let at = Vec2 { x: 0.0, y: 0.0 }
+    s.apply(.Zoom { at, dy: -20.0 })
+    s.apply(.Zoom { at, dy: -20.0 })
+    assert s.text_zoom == 1.0 && s.viewport.zoom > 1.1
+    s.apply(.ZoomRest { seq: s.zoom_seq - 1 })
+    assert s.text_zoom == 1.0
+    s.apply(.ZoomRest { seq: s.zoom_seq })
+    assert s.text_zoom == s.viewport.zoom
+    // Never stretched by more than the slack, however fast the zoom.
+    for _k in 0..30u64 {
+        s.apply(.Zoom { at, dy: -13.0 })
+        let stretch = s.viewport.zoom / s.text_zoom
+        assert stretch <= TEXT_SLACK && stretch * TEXT_SLACK >= 1.0
+    }
 }

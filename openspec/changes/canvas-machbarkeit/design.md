@@ -61,6 +61,8 @@ Jeder Knoten bekommt `scale` mit dem Ankerpunkt rechts unten, passend zu Entsche
 
 Alternative: eine skalierte Gesamtfläche. Dann müssten die Platzhalter in Weltkoordinaten liegen, und negative Weltkoordinaten bräuchten eine Sonderbehandlung.
 
+**Nachtrag nach dem ersten Test auf dem Mac:** `scale` vergrößert auf dem Desktop [fertig gerasterte Buchstaben](https://github.com/anomalyco/blood/blob/v0.0.26/pkg/ui/mac/metal_mac.m), die Schrift wird dadurch unscharf. Knoten werden deshalb gleich in der Zoomstufe angelegt, mit passender Schriftgröße. Nur während des Zoomens gleicht `scale` den Rest aus, höchstens um den Faktor 1,25. 120 ms nach dem letzten Zoomschritt wird die Schrift in der genauen Größe neu gerastert. Bei jedem Bild neu zu rastern wäre einfacher, würde aber Bloods begrenzten Zwischenspeicher für Buchstaben ständig neu füllen.
+
 ### 3. Kanten auf mehrere Zeichenflächen verteilen
 
 Kanten liegen in Zeichenflächen unter den Knoten, in Bildkoordinaten. Jede Fläche bekommt höchstens 16 Kanten, denn 16 × 16 Striche ergeben genau die Grenze von 256. Kanten, deren Hüllrechteck den sichtbaren Bereich nicht berührt, entfallen vorher. Bei 600 sichtbaren Kanten sind das 38 Flächen. `Ctx.dropped` muss in jedem Test 0 sein.
@@ -100,7 +102,7 @@ Referenzgerät ist ein Mac mini mit der aktuellen Chrome-Version. Der Messberich
 ## Risks / Trade-offs
 
 - [500 Knoten plus 38 Zeichenflächen sind im Browser zu langsam] → Zuerst messen. Danach unter Zoom 0,4 den Knoteninhalt vereinfachen und Unverändertes zwischenspeichern.
-- [Skalierter Text wirkt unscharf] → Bei 0,1, 0,5, 1, 2 und 4 mit Bildschirmfotos prüfen und im Bericht festhalten.
+- [Skalierter Text wirkt unscharf] → Eingetreten und mit dem Nachtrag zu Entscheidung 2 behoben. Zusätzlich bei 0,1, 0,5, 1, 2 und 4 mit Bildschirmfotos prüfen und im Bericht festhalten.
 - [Knoten mit eigenem Mausrad-Verhalten blockieren den Zoom] → Nach 0.0.26 ist im Entwicklungszweig beschrieben, dass [unbenutzte Mausrad-Ereignisse nach außen weitergereicht werden](https://github.com/anomalyco/blood/blob/84fd4b063bcdd97e1305e833da76d99f8473705e/pkg/ui/view.blood). Bis dahin fängt im Prototyp nur der Canvas das Mausrad ab.
 - [Ein Blood-Update bricht den Code] → Version festschreiben, Upgrades als eigene Changes.
 - [Die Knotengröße muss vor dem Zeichnen bekannt sein] → Im Prototyp ist sie fest. Inhaltsabhängige Größen gehören in den Canvas-Change.

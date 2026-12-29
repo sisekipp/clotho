@@ -11,7 +11,7 @@ struct Session {
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
     let model = clotho_spike.State.demo()
-    model.viewport = clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 }
+    model.look(clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
     std.hot.box_new<Session>(Session {
         model
         surface: ui.web.Surface.open<clotho_spike.Msg>(width, height, reduced)
