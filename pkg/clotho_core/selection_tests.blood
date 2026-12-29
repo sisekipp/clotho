@@ -1,0 +1,86 @@
+/// The scenarios of the spec `selection`.
+namespace clotho_core
+
+priv struct Four { e: Editor<str, ()>, ids: Vec<NodeId> }
+
+/// Four nodes of 100 x 40 in a row, 200 apart, each connected to the next.
+priv fn four() -> Four {
+    let e = Editor.new<str, ()>()
+    let ids: Vec<NodeId> = []
+    for i in 0..4u32 {
+        let id = e.add_node(Point { x: i.to_f32() * 200.0, y: 0.0 }, Size { w: 100.0, h: 40.0 }, [Handle { id: 1, kind: .Target, side: .Left }, Handle { id: 2, kind: .Source, side: .Right }], "n") catch { _ => continue }
+        ids.push(id)
+    }
+    for i in 0..3u64 {
+        let _ = e.connect(Port { node: ids[i], handle: 2 }, Port { node: ids[i + 1], handle: 1 }, ()) catch { _ => continue }
+    }
+    Four { e: move e, ids: move ids }
+}
+
+test "replacing, adding, toggling and clearing" {
+    let Four { e, ids } = four()
+    let x = e.edges()[0].id
+    e.select_node(ids[0])?
+    e.select_only_node(ids[1])?
+    assert e.selected_nodes() == [ids[1]]
+    e.select_node(ids[0])?
+    e.select_edge(x)?
+    assert e.selected_nodes() == [ids[0], ids[1]] && e.is_edge_selected(x)
+    e.toggle_node(ids[0])?
+    assert e.selected_nodes() == [ids[1]]
+    e.toggle_node(ids[0])?
+    e.toggle_edge(x)?
+    assert e.is_node_selected(ids[0]) && !e.is_edge_selected(x)
+    e.select_only_edge(x)?
+    assert e.selected_nodes().is_empty() && e.selected_edges() == [x]
+    e.clear_selection()
+    assert e.selected_edges().is_empty()
+    e.select_all()
+    assert e.selected_nodes().len() == 4 && e.selected_edges().len() == 3
+}
+
+test "an unknown node leaves the selection as it was" {
+    let Four { e, ids } = four()
+    e.remove_node(ids[3])?
+    e.select_node(ids[0])?
+    let missing: u32 = 0
+    e.select_only_node(ids[3]) catch { UnknownNode { .. } => { missing += 1 } }
+    e.toggle_node(ids[3]) catch { UnknownNode { .. } => { missing += 1 } }
+    assert missing == 2 && e.selected_nodes() == [ids[0]]
+}
+
+test "a rectangle picks nodes and the edges between them" {
+    let Four { e, ids } = four()
+    let from = Point { x: -10.0, y: -10.0 }
+    let to = Point { x: 450.0, y: 50.0 }
+    e.select_in(Rect.from_corners(from, to), .Inside)
+    assert e.selected_nodes() == [ids[0], ids[1]]
+    assert e.selected_edges() == [e.edges()[0].id]
+    e.select_in(Rect.from_corners(to, from), .Inside)
+    assert e.selected_nodes() == [ids[0], ids[1]]
+    e.select_in(Rect.from_corners(to, from), .Touching)
+    assert e.selected_nodes() == [ids[0], ids[1], ids[2]] && e.selected_edges().len() == 2
+}
+
+test "removing the selection is one step" {
+    let Four { e, ids } = four()
+    e.select_node(ids[0])?
+    e.select_node(ids[1])?
+    e.select_edge(e.edges()[2].id)?
+    assert e.remove_selected()
+    assert e.nodes().len() == 2 && e.edges().is_empty()
+    assert e.selected_nodes().is_empty() && e.selected_edges().is_empty()
+    assert !e.remove_selected()
+    assert e.undo()
+    assert e.nodes().len() == 4 && e.edges().len() == 3
+    assert e.selected_nodes().is_empty() && e.selected_edges().is_empty()
+}
+
+test "undoing an addition takes the node out of the selection" {
+    let Four { e, ids } = four()
+    let id = e.add_node(Point { x: 0.0, y: 0.0 }, Size { w: 1.0, h: 1.0 }, [], "new")?
+    e.select_node(id)?
+    e.select_node(ids[0])?
+    assert e.undo()
+    assert e.selected_nodes() == [ids[0]] && !e.is_node_selected(id)
+}

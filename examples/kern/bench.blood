@@ -1,0 +1,59 @@
+namespace kern
+
+priv const ROUNDS: u64 = 50
+
+/// Times single edits in the middle of 10,000 nodes and 12,000 edges, and removing all of it. The
+/// limits are those of the specs `graph-model` and `selection`.
+pub fn bench() -> Vec<str> fails { clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownNode } {
+    let e = grid(10000, 12000)?
+    let mid = e.nodes()[5000].id
+    let far = e.nodes()[7345].id
+    let out = clotho_core.Port { node: mid, handle: OUT }
+    let into = clotho_core.Port { node: far, handle: IN }
+    let lines: Vec<str> = ["${e.nodes().len()} nodes, ${e.edges().len()} edges, slowest of $ROUNDS rounds"]
+    let move_ns: u64 = 0
+    let link_ns: u64 = 0
+    let remove_ns: u64 = 0
+    let undo_ns: u64 = 0
+    let all_ns: u64 = 0
+    let back_ns: u64 = 0
+    for i in 0..ROUNDS {
+        let t = std.perf.now_ns()
+        e.move_node(mid, .{ x: i.to_f32(), y: 1.0 })?
+        t = lap(mut move_ns, t)
+        let _ = e.connect(out, into, ())?
+        t = lap(mut link_ns, t)
+        let _ = e.undo()
+        t = std.perf.now_ns()
+        e.remove_node(mid)?
+        t = lap(mut remove_ns, t)
+        let _ = e.undo()
+        t = lap(mut undo_ns, t)
+        e.select_all()
+        t = std.perf.now_ns()
+        let _ = e.remove_selected()
+        t = lap(mut all_ns, t)
+        let _ = e.undo()
+        let _ = lap(mut back_ns, t)
+    }
+    lines.push(report("move a node", move_ns, 4))
+    lines.push(report("connect", link_ns, 4))
+    lines.push(report("remove a node", remove_ns, 4))
+    lines.push(report("undo that", undo_ns, 4))
+    lines.push(report("remove everything", all_ns, 100))
+    lines.push(report("undo that", back_ns, 100))
+    lines.push("left: ${e.nodes().len()} nodes, ${e.edges().len()} edges")
+    lines
+}
+
+/// Raises `worst` to the time since `since` and returns the time now.
+priv fn lap(mut worst: u64, since: u64) -> u64 {
+    let now = std.perf.now_ns()
+    if now - since > worst { worst = now - since }
+    now
+}
+
+priv fn report(what: str, ns: u64, limit_ms: u64) -> str {
+    let verdict = if ns <= limit_ms * 1000000 { "ok" } else { "TOO SLOW" }
+    "$what: ${ns / 1000} us (limit ${limit_ms * 1000} us) $verdict"
+}

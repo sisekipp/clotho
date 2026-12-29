@@ -1,0 +1,130 @@
+/// What a graph is made of. An [[Editor]] owns these and lends them out for reading.
+namespace clotho_core
+
+/// Names one node of one editor for good: no other node ever gets the same id.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct NodeId { priv raw: u64 }
+
+/// Names one edge of one editor for good: no other edge ever gets the same id.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct EdgeId { priv raw: u64 }
+
+/// Edges leave a node at a `Source` and arrive at a `Target`.
+@derive(Copy, Eq, Show)
+pub enum HandleKind { Source, Target }
+
+/// A side of a node.
+@derive(Copy, Eq, Show)
+pub enum Side { Left, Right, Top, Bottom }
+
+/// A place on a node's border where edges attach.
+@derive(Copy, Eq, Show)
+pub struct Handle {
+    /// Chosen by the application, unique within the node.
+    pub id: u32
+    pub kind: HandleKind
+    pub side: Side
+    /// How far along the side, from 0 (left or top) to 1 (right or bottom).
+    pub along: f32 = 0.5
+}
+
+/// One end of an edge.
+@derive(Copy, Eq, Show)
+pub struct Port { pub node: NodeId, pub handle: u32 }
+
+/// A node with the application's own `data`.
+pub struct Node<N> {
+    pub id: NodeId
+    /// The top left corner in world units.
+    pub at: Point
+    pub size: Size
+    pub handles: Vec<Handle>
+    pub data: N
+}
+
+/// An edge with the application's own `data`.
+pub struct Edge<E> {
+    pub id: EdgeId
+    pub from: Port
+    pub to: Port
+    pub data: E
+}
+
+/// No such node: the id is from another editor, or the node was removed.
+@derive(Copy, Eq, Show)
+pub struct UnknownNode { pub id: NodeId }
+
+/// No such edge: the id is from another editor, or the edge was removed.
+@derive(Copy, Eq, Show)
+pub struct UnknownEdge { pub id: EdgeId }
+
+/// A node that cannot be stored.
+@derive(Copy, Eq, Show)
+pub enum BadNode {
+    /// A position or size is not finite, or a size is negative.
+    Geometry
+    /// Two handles share this id.
+    SameHandle { id: u32 }
+    /// This handle's `along` is not between 0 and 1.
+    HandleOffSide { id: u32 }
+}
+
+/// Why two handles cannot be connected.
+@derive(Copy, Eq, Show)
+pub enum Rejected {
+    /// One of the ends does not exist.
+    UnknownPort { port: Port }
+    /// An edge runs from a source to a target.
+    WrongDirection
+    /// Both ends are on one node, and the editor does not allow that.
+    SameNode
+    /// The same two handles are connected already.
+    Exists { edge: EdgeId }
+    /// The application's own rule said no.
+    Refused
+}
+
+/// The node's place in world units.
+pub fn Node.rect<N>(n: Node<N>) -> Rect { Rect { x: n.at.x, y: n.at.y, w: n.size.w, h: n.size.h } }
+
+/// The handle with this id, if the node has one.
+pub fn Node.handle<N>(n: Node<N>, id: u32) -> Option<Handle> {
+    for h in n.handles { if h.id == id { return .Some(h) } }
+    .None
+}
+
+/// Where the handle with this id sits, in world units.
+pub fn Node.handle_point<N>(n: Node<N>, id: u32) -> Option<Point> {
+    let .Some(h) = n.handle(id) else { return .None }
+    .Some(match h.side {
+        .Left => Point { x: n.at.x, y: n.at.y + n.size.h * h.along }
+        .Right => Point { x: n.at.x + n.size.w, y: n.at.y + n.size.h * h.along }
+        .Top => Point { x: n.at.x + n.size.w * h.along, y: n.at.y }
+        .Bottom => Point { x: n.at.x + n.size.w * h.along, y: n.at.y + n.size.h }
+    })
+}
+
+priv fn check_handles(handles: [Handle]) fails { BadNode } {
+    for i in 0..handles.len() {
+        let h = handles[i]
+        if !(h.along >= 0.0 && h.along <= 1.0) { fail BadNode.HandleOffSide { id: h.id } }
+        for j in 0..i { if handles[j].id == h.id { fail BadNode.SameHandle { id: h.id } } }
+    }
+}
+
+priv fn check_geometry(at: Point, size: Size) fails { BadNode } {
+    if !(valid_point(at) && valid_size(size)) { fail BadNode.Geometry }
+}
+
+/// Ids only grow and both lists keep the order of insertion, so the lists are sorted by id and a
+/// binary search replaces an index that every removal would have to rebuild.
+priv fn node_index<N>(nodes: [Node<N>], id: NodeId) -> Option<u64> {
+    let i = nodes.partition_point({ n => n.id.raw < id.raw })
+    if i < nodes.len() && nodes[i].id == id { .Some(i) } else { .None }
+}
+
+/// As [[node_index]], for edges.
+priv fn edge_index<E>(edges: [Edge<E>], id: EdgeId) -> Option<u64> {
+    let i = edges.partition_point({ e => e.id.raw < id.raw })
+    if i < edges.len() && edges[i].id == id { .Some(i) } else { .None }
+}

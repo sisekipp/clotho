@@ -1,0 +1,289 @@
+/// The scenarios of the specs `graph-model` and `edit-history`.
+namespace clotho_core
+
+/// Application data that is neither `Copy` nor comparable.
+priv struct Label { text: str }
+
+priv const BOX: Size = Size { w: 100.0, h: 40.0 }
+priv const IN: u32 = 1
+priv const OUT: u32 = 2
+priv const OUT_2: u32 = 3
+
+priv fn at(x: f32, y: f32) -> Point { Point { x, y } }
+
+priv fn ports() -> Vec<Handle> {
+    [
+        Handle { id: IN, kind: .Target, side: .Left }
+        Handle { id: OUT, kind: .Source, side: .Right, along: 0.25 }
+        Handle { id: OUT_2, kind: .Source, side: .Right, along: 0.75 }
+    ]
+}
+
+priv fn add(mut e: Editor<Label, str>, text: str, x: f32) -> NodeId {
+    e.add_node(at(x, 0.0), BOX, ports(), Label { text: text.clone() }) catch { _ => NodeId { raw: 0 } }
+}
+
+priv fn out(n: NodeId) -> Port { Port { node: n, handle: OUT } }
+
+priv fn into(n: NodeId) -> Port { Port { node: n, handle: IN } }
+
+/// Everything undo has to restore, as text.
+priv fn snapshot(e: Editor<Label, str>) -> str {
+    let s = ""
+    for n in e.nodes() {
+        s.push("node ${n.id} ${n.at} ${n.size} ${n.data.text}")
+        for h in n.handles { s.push(" $h") }
+        s.push("\n")
+    }
+    for x in e.edges() { s.push("edge ${x.id} ${x.from} ${x.to} ${x.data}\n") }
+    s
+}
+
+priv fn names(e: Editor<Label, str>) -> str { std.text.join([n.data.text.clone() for n in e.nodes()], " ") }
+
+priv fn reason(e: Editor<Label, str>, from: Port, to: Port) -> Option<Rejected> {
+    e.check_link(from, to) catch { r => return .Some(r) }
+    .None
+}
+
+test "a node comes back as it was added" {
+    let e = Editor.new<Label, str>()
+    let id = e.add_node(at(-5.0, 7.5), BOX, ports(), Label { text: "a" })?
+    let .Some(n) = e.node(id) else { assert false; return }
+    assert n.at == at(-5.0, 7.5) && n.size == BOX && n.handles == ports() && n.data.text == "a"
+    assert n.handle_point(OUT) == .Some(at(95.0, 17.5)) && n.handle_point(IN) == .Some(at(-5.0, 27.5))
+    assert n.handle_point(99) == .None
+}
+
+test "bad nodes are refused and change nothing" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let before = snapshot(e)
+    let nan: f32 = 0.0 / 0.0
+    let inf: f32 = 1.0 / 0.0
+    let refused: u32 = 0
+    for p in [at(nan, 0.0), at(0.0, inf)] {
+        e.move_node(a, p) catch { UnknownNode { .. } => {}, r => { if r == .Geometry { refused += 1 } } }
+    }
+    for s in [Size { w: -1.0, h: 1.0 }, Size { w: 1.0, h: nan }] {
+        e.resize_node(a, s) catch { UnknownNode { .. } => {}, r => { if r == .Geometry { refused += 1 } } }
+    }
+    assert refused == 4
+    let h = Handle { id: 4, kind: .Source, side: .Top }
+    e.set_handles(a, [h, h]) catch { UnknownNode { .. } => {}, r => { if r == .SameHandle(4) { refused += 1 } } }
+    e.set_handles(a, [Handle { along: 1.5, ..h }]) catch { UnknownNode { .. } => {}, r => { if r == .HandleOffSide(4) { refused += 1 } } }
+    assert refused == 6
+    assert snapshot(e) == before
+    assert e.undo() && !e.undo()
+}
+
+test "ids survive removals and are never used again" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 1.0)
+    let c = add(mut e, "c", 2.0)
+    e.remove_node(b)?
+    let d = add(mut e, "d", 3.0)
+    assert d != b && e.node(b) is .None
+    let missing = false
+    e.move_node(b, at(9.0, 9.0)) catch { UnknownNode { id } => { missing = id == b }, _ => {} }
+    assert missing
+    assert names(e) == "a c d"
+    let .Some(n) = e.node(c) else { assert false; return }
+    assert n.data.text == "c" && e.node(a) is .Some(_)
+}
+
+test "connecting" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let x = e.connect(out(a), into(b), "x")?
+    assert e.edges().len() == 1 && e.edges()[0].from == out(a) && e.edges()[0].to == into(b)
+    // Another source handle of the same node is another edge.
+    let _ = e.connect(Port { node: a, handle: OUT_2 }, into(b), "y")?
+    assert e.edges().len() == 2
+    assert reason(e, out(a), into(b)) == .Some(.Exists(x))
+    assert reason(e, out(b), into(a)) == .None
+    assert e.edges().len() == 2
+}
+
+test "every reason to refuse a connection" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "number", 0.0)
+    let b = add(mut e, "text", 200.0)
+    let before = snapshot(e)
+    assert reason(e, out(a), out(b)) == .Some(.WrongDirection)
+    assert reason(e, into(a), into(b)) == .Some(.WrongDirection)
+    assert reason(e, out(a), into(a)) == .Some(.SameNode)
+    let gone = Port { node: b, handle: 77 }
+    assert reason(e, out(a), gone) == .Some(.UnknownPort(gone))
+    let refused: Option<Rejected> = .None
+    let _ = e.connect_if(out(a), into(b), "x", { (n: Node<Label>, _x: Handle, m: Node<Label>, _y: Handle) -> bool => n.data.text == m.data.text }) catch { r => { refused = .Some(r); return_id() } }
+    assert refused == .Some(.Refused)
+    assert snapshot(e) == before
+    e.allow_self_links(true)
+    let _ = e.connect(out(a), into(a), "loop")?
+    assert e.edges().len() == 1
+}
+
+priv fn return_id() -> EdgeId { EdgeId { raw: 0 } }
+
+test "removing a node takes its edges, and undo brings all of it back in place" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let c = add(mut e, "c", 400.0)
+    let _ = e.connect(out(a), into(b), "ab")?
+    let _ = e.connect(out(a), into(c), "ac")?
+    let _ = e.connect(out(b), into(c), "bc")?
+    let _ = e.connect(out(c), into(b), "cb")?
+    let before = snapshot(e)
+    e.remove_node(b)?
+    assert names(e) == "a c"
+    assert e.edges().len() == 1 && e.edges()[0].data == "ac"
+    let after = snapshot(e)
+    assert e.undo()
+    assert snapshot(e) == before
+    assert e.redo()
+    assert snapshot(e) == after
+}
+
+test "changing handles drops only the edges that lose theirs" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let _ = e.connect(out(a), into(b), "keep")?
+    let _ = e.connect(Port { node: a, handle: OUT_2 }, into(b), "drop")?
+    let before = snapshot(e)
+    e.set_handles(a, [Handle { id: OUT, kind: .Source, side: .Bottom }, Handle { id: OUT_2, kind: .Target, side: .Top }])?
+    assert e.edges().len() == 1 && e.edges()[0].data == "keep"
+    assert e.undo()
+    assert snapshot(e) == before
+}
+
+test "every kind of change can be undone and redone" {
+    let e = Editor.new<Label, str>()
+    let seen: Vec<str> = [snapshot(e)]
+    let a = add(mut e, "a", 0.0)
+    seen.push(snapshot(e))
+    let b = add(mut e, "b", 200.0)
+    seen.push(snapshot(e))
+    let x = e.connect(out(a), into(b), "x")?
+    seen.push(snapshot(e))
+    e.move_node(a, at(-30.0, 12.0))?
+    seen.push(snapshot(e))
+    e.resize_node(a, Size { w: 7.0, h: 8.0 })?
+    seen.push(snapshot(e))
+    e.set_node_data(a, Label { text: "new" })?
+    seen.push(snapshot(e))
+    e.set_edge_data(x, "newer")?
+    seen.push(snapshot(e))
+    e.set_handles(b, [])?
+    seen.push(snapshot(e))
+    e.remove_node(a)?
+    seen.push(snapshot(e))
+    let last = seen.len() - 1
+    for i in 0..last { assert e.undo(); assert snapshot(e) == seen[last - 1 - i] }
+    assert !e.undo() && snapshot(e) == seen[0]
+    for i in 0..last { assert e.redo(); assert snapshot(e) == seen[i + 1] }
+    assert !e.redo()
+}
+
+test "removing an edge" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let x = e.connect(out(a), into(b), "x")?
+    e.remove_edge(x)?
+    assert e.edges().is_empty() && e.nodes().len() == 2
+    let missing = false
+    e.remove_edge(x) catch { UnknownEdge { id } => { missing = id == x } }
+    assert missing
+    assert e.undo() && e.edges().len() == 1
+}
+
+test "a new change ends redo" {
+    let e = Editor.new<Label, str>()
+    let _ = add(mut e, "a", 0.0)
+    assert e.undo() && e.can_redo()
+    let _ = add(mut e, "b", 0.0)
+    assert !e.can_redo() && !e.redo()
+    assert names(e) == "b"
+}
+
+test "a drag of three nodes is one step with one entry per node" {
+    let e = Editor.new<Label, str>()
+    let ids = [add(mut e, "a", 0.0), add(mut e, "b", 10.0), add(mut e, "c", 20.0)]
+    let before = snapshot(e)
+    e.begin()?
+    for step in 1..201u32 {
+        for i in 0..3u64 { e.move_node(ids[i], at(step.to_f32() + i.to_f32() * 10.0, step.to_f32()))? }
+    }
+    assert e.commit()
+    assert e.history.undo[e.history.undo.len() - 1].ops.len() == 3
+    let after = snapshot(e)
+    assert e.undo() && snapshot(e) == before
+    assert e.redo() && snapshot(e) == after
+}
+
+test "a drag that ends where it began is no step" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    e.move_node(a, at(1.0, 0.0))?
+    assert e.undo()
+    e.begin()?
+    e.move_node(a, at(50.0, 50.0))?
+    e.move_node(a, at(0.0, 0.0))?
+    assert !e.commit()
+    assert e.can_redo()
+    e.move_node(a, at(0.0, 0.0))?
+    assert e.can_redo()
+}
+
+test "cancelling a group restores the graph, undo and redo" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let _ = e.connect(out(a), into(b), "x")?
+    e.move_node(a, at(5.0, 5.0))?
+    let later = snapshot(e)
+    assert e.undo()
+    let before = snapshot(e)
+    e.begin()?
+    e.move_node(b, at(1.0, 1.0))?
+    let c = add(mut e, "c", 0.0)
+    e.move_node(c, at(3.0, 3.0))?
+    e.remove_node(b)?
+    let nested = false
+    e.begin() catch { GroupOpen {} => { nested = true } }
+    assert nested
+    let during = snapshot(e)
+    assert !e.undo() && !e.redo() && snapshot(e) == during
+    assert e.cancel() && !e.in_group()
+    assert snapshot(e) == before
+    assert e.redo() && snapshot(e) == later
+    assert !e.cancel() && !e.commit()
+}
+
+test "the history is limited" {
+    let e = Editor.new<Label, str>()
+    for i in 0..201u32 { let _ = add(mut e, "n", i.to_f32()) }
+    let steps: u32 = 0
+    while e.undo() { steps += 1 }
+    assert steps == 200 && e.nodes().len() == 1
+    e.set_undo_limit(1)
+    for i in 0..3u32 { let _ = add(mut e, "n", i.to_f32()) }
+    assert e.undo() && !e.undo() && e.nodes().len() == 3
+    e.set_undo_limit(0)
+    let _ = add(mut e, "n", 0.0)
+    assert !e.can_undo() && !e.can_redo()
+}
+
+test "undo leaves the view alone" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    e.move_node(a, at(50.0, 0.0))?
+    e.viewport = e.viewport.zoomed(at(10.0, 10.0), 2.0)
+    assert e.undo()
+    assert e.viewport.zoom() == 2.0 && e.nodes()[0].at == at(0.0, 0.0)
+}

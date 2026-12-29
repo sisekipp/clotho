@@ -1,0 +1,6 @@
+/// The edits of [[kern.replay]] as WebAssembly, to compare with the native build.
+Package {
+    name: "kern_web"
+    deps: [Dep { name: "kern" }]
+    ffi: Ffi { symbols: ["replay_*"] }
+}

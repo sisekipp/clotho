@@ -13,7 +13,7 @@
 - [ ] 2.1 Umkehrung für jede Änderung aus Block 1 aufzeichnen, dazu Rückgängig und Wiederholen; fertig, wenn Tests für jede Art von Änderung den Zustand davor und danach vergleichen
 - [ ] 2.2 Zusammenfassen, Abschließen und Abbrechen; fertig, wenn Tests zu „Zusammengehörige Änderungen“ und „Laufenden Schritt abbrechen“ bestehen und ein Ziehvorgang mit 200 Zwischenschritten je Knoten nur einen Eintrag hinterlässt
 - [ ] 2.3 Einstellbare Grenze des Verlaufs; fertig, wenn Tests mit 0, 1 und 200 Schritten bestehen
-- [ ] 2.4 Zufallstest mit festem Startwert, der 10.000 gemischte Änderungen samt Rückgängig und Wiederholen ausführt; fertig, wenn nach jedem Schritt keine Kante hängt, der Index stimmt und vollständiges Rückgängig zum Anfang führt
+- [ ] 2.4 Zufallstest mit festem Startwert, der 10.000 gemischte Änderungen samt Rückgängig und Wiederholen ausführt; fertig, wenn nach jedem Schritt keine Kante hängt, die Listen sortiert sind und vollständiges Rückgängig zum Anfang führt
 
 ## 3. Auswahl
 

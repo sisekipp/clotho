@@ -10,7 +10,7 @@
 </div>
 
 > [!WARNING]
-> **There is nothing to install yet.** Clotho is being planned, and this page describes where it is going. Blood itself is
+> **There is nothing to install yet.** The core works, the canvas is still to come, and this page describes where it is going. Blood itself is
 > [early pre-alpha](https://github.com/anomalyco/blood#readme) and changes with every release.
 
 Clotho is going to be a library for node editors in [Blood](https://github.com/anomalyco/blood): boxes you can drag, connected by
@@ -30,13 +30,38 @@ Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)
 
 | | What | State |
 |---|---|---|
-| [**Feasibility**](openspec/changes/canvas-machbarkeit/proposal.md) | 500 nodes to drag, zoom and connect, on the desktop and in the browser | Proposed |
-| **Core** | Graph, viewport, selection, undo | Later |
+| [**Feasibility**](openspec/changes/canvas-machbarkeit/proposal.md) | 500 nodes to drag, zoom and connect, on the desktop and in the browser | [Prototype measured](docs/machbarkeit.md) |
+| [**Core**](openspec/changes/kern-ohne-oberflaeche/proposal.md) | Graph, viewport, selection, undo | [In progress](pkg/clotho_core) |
 | **Canvas** | Custom nodes, handles, edges, pan and zoom | Later |
 | **Extras** | Minimap, controls, automatic layout | Later |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
 prototype has to show that 500 nodes stay smooth, before there is an API to regret.
+
+## The core today
+
+[`clotho_core`](pkg/clotho_core) holds the graph without drawing it. Your data goes into the nodes, and the editor keeps the edges
+valid and remembers how to undo:
+
+```blood
+let e = clotho_core.Editor.new<Task, ()>()
+let load = add(mut e, "load", 0.0)?
+let clean = add(mut e, "clean", 200.0)?
+let _ = e.connect(.{ node: load, handle: OUT }, .{ node: clean, handle: IN }, ())?
+e.remove_node(clean)?
+let _ = e.undo()
+```
+
+The [full example](examples/kern/kern.blood) runs with Blood 0.0.26:
+
+```console
+$ blood run examples/kern/cli
+built:   load(0, 0) clean(200, 0) plot(400, 0), edges: 2
+refused: Rejected.WrongDirection
+dragged: load(0, 0) clean(200, 0) plot(500, 100), edges: 2
+removed: load(0, 0) plot(500, 100), edges: 0
+undone:  load(0, 0) clean(200, 0) plot(400, 0), edges: 2
+```
 
 ## What it will not do
 

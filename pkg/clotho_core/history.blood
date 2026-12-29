@@ -1,0 +1,215 @@
+/// Undo and redo. Every edit is an [[Op]]; running one yields the op that takes it back.
+namespace clotho_core
+
+/// Lists of ids, nodes and edges are sorted by id.
+priv enum Op<N, E> {
+    TakeNodes { ids: Vec<u64> }
+    PutNodes { nodes: Vec<Node<N>> }
+    TakeEdges { ids: Vec<u64> }
+    PutEdges { edges: Vec<Edge<E>> }
+    Place { id: NodeId, at: Point, size: Size }
+    SetHandles { id: NodeId, handles: Vec<Handle> }
+    SetNodeData { id: NodeId, data: N }
+    SetEdgeData { id: EdgeId, data: E }
+}
+
+/// The ops that take one step back, to be run from last to first.
+priv struct Step<N, E> { ops: Vec<Op<N, E>> }
+
+priv struct History<N, E> {
+    undo: Vec<Step<N, E>>
+    redo: Vec<Step<N, E>>
+    limit: u64
+    /// Collects ops between `begin` and `commit`.
+    open: bool
+    pending: Vec<Op<N, E>>
+    /// Nodes whose first place is in `pending` already.
+    placed: Set<NodeId>
+}
+
+/// An edit group is open already.
+@derive(Copy, Eq, Show)
+pub struct GroupOpen {}
+
+priv fn new_history<N, E>() -> History<N, E> {
+    History<N, E> { undo: [], redo: [], limit: 200, open: false, pending: [], placed: Set.new<NodeId>() }
+}
+
+/// Runs `op` as an edit and keeps its way back.
+priv fn edit<N, E>(mut e: Editor<N, E>, move op: Op<N, E>) {
+    let back = run(mut e, move op)
+    if back is .Place { id, .. } {
+        // A drag moves a node hundreds of times, and only the first place matters for undo.
+        if e.history.open && !e.history.placed.insert(id) { return }
+    }
+    e.history.pending.push(move back)
+    if !e.history.open { let _ = close_step(mut e) }
+}
+
+/// Runs several edits as one step, joining the open group if there is one.
+priv fn edit_all<N, E>(mut e: Editor<N, E>, move ops: Vec<Op<N, E>>) {
+    let joined = e.history.open
+    e.history.open = true
+    for op in move ops { edit(mut e, move op) }
+    if !joined { let _ = close_step(mut e) }
+}
+
+/// Turns the pending ops into a step. Returns false if they change nothing.
+priv fn close_step<N, E>(mut e: Editor<N, E>) -> bool {
+    e.history.open = false
+    e.history.placed.clear()
+    let ops: Vec<Op<N, E>> = []
+    let pending = move e.history.pending
+    e.history.pending = []
+    for op in move pending {
+        if !is_in_place(e, op) { ops.push(move op) }
+    }
+    if ops.is_empty() { return false }
+    e.history.redo = []
+    e.history.undo.push(Step<N, E> { ops: move ops })
+    trim(mut e)
+    true
+}
+
+/// Whether `op` would put a node where it already is.
+priv fn is_in_place<N, E>(e: Editor<N, E>, op: Op<N, E>) -> bool {
+    if op is .Place { id, at, size } {
+        if node_index(e.nodes, id) is .Some(i) { return e.nodes[i].at == at && e.nodes[i].size == size }
+    }
+    false
+}
+
+/// Drops the oldest steps beyond the limit.
+priv fn trim<N, E>(mut e: Editor<N, E>) {
+    let len = e.history.undo.len()
+    if len <= e.history.limit { return }
+    let extra = len - e.history.limit
+    let kept: Vec<Step<N, E>> = []
+    let i: u64 = 0
+    let old = move e.history.undo
+    for step in move old {
+        if i >= extra { kept.push(move step) }
+        i += 1
+    }
+    e.history.undo = move kept
+}
+
+/// Takes back the open group and forgets it.
+priv fn drop_group<N, E>(mut e: Editor<N, E>) {
+    e.history.open = false
+    e.history.placed.clear()
+    let ops = move e.history.pending
+    e.history.pending = []
+    let _ = run_step(mut e, Step<N, E> { ops: move ops })
+}
+
+priv fn undo_step<N, E>(mut e: Editor<N, E>) {
+    if e.history.undo.try_pop() is .Some(step) {
+        let back = run_step(mut e, move step)
+        e.history.redo.push(move back)
+    }
+}
+
+priv fn redo_step<N, E>(mut e: Editor<N, E>) {
+    if e.history.redo.try_pop() is .Some(step) {
+        let back = run_step(mut e, move step)
+        e.history.undo.push(move back)
+    }
+}
+
+/// Runs a step's ops from last to first and returns the step that takes them back.
+priv fn run_step<N, E>(mut e: Editor<N, E>, move step: Step<N, E>) -> Step<N, E> {
+    let Step { ops } = move step
+    let back: Vec<Op<N, E>> = []
+    while ops.try_pop() is .Some(op) { back.push(run(mut e, move op)) }
+    Step<N, E> { ops: move back }
+}
+
+/// Changes the graph and returns the op that takes the change back. Whoever makes an op makes sure
+/// that its ids fit the graph it will run on.
+priv fn run<N, E>(mut e: Editor<N, E>, move op: Op<N, E>) -> Op<N, E> {
+    match move op {
+        .TakeNodes { ids } => {
+            for raw in ids { let _ = e.selected_nodes.remove(NodeId { raw }) }
+            let old = move e.nodes
+            let taken = take_sorted(mut old, ids, { n => n.id.raw })
+            e.nodes = move old
+            Op<N, E>.PutNodes { nodes: move taken }
+        }
+        .PutNodes { nodes } => {
+            let ids = [n.id.raw for n in nodes]
+            let old = move e.nodes
+            e.nodes = merge_sorted(move old, move nodes, { n => n.id.raw })
+            Op<N, E>.TakeNodes { ids }
+        }
+        .TakeEdges { ids } => {
+            for raw in ids { let _ = e.selected_edges.remove(EdgeId { raw }) }
+            let old = move e.edges
+            let taken = take_sorted(mut old, ids, { x => x.id.raw })
+            e.edges = move old
+            Op<N, E>.PutEdges { edges: move taken }
+        }
+        .PutEdges { edges } => {
+            let ids = [x.id.raw for x in edges]
+            let old = move e.edges
+            e.edges = merge_sorted(move old, move edges, { x => x.id.raw })
+            Op<N, E>.TakeEdges { ids }
+        }
+        .Place { id, at, size } => {
+            let i = first_from(e.nodes, id.raw, { n => n.id.raw })
+            let back = Op<N, E>.Place { id, at: e.nodes[i].at, size: e.nodes[i].size }
+            e.nodes[i].at = at
+            e.nodes[i].size = size
+            back
+        }
+        .SetHandles { id, handles } => {
+            let i = first_from(e.nodes, id.raw, { n => n.id.raw })
+            Op<N, E>.SetHandles { id, handles: std.mem.replace(mut e.nodes[i].handles, move handles) }
+        }
+        .SetNodeData { id, data } => {
+            // `std.mem.replace` does not take every `N`, so take the node apart instead.
+            let i = first_from(e.nodes, id.raw, { n => n.id.raw })
+            let Node { id: _, at, size, handles, data: was } = e.nodes.remove(i) catch { std.NotFound { .. } => return Op<N, E>.SetNodeData { id, data: move data } }
+            e.nodes.insert(i, Node<N> { id, at, size, handles: move handles, data: move data }) ?? ()
+            Op<N, E>.SetNodeData { id, data: move was }
+        }
+        .SetEdgeData { id, data } => {
+            let i = first_from(e.edges, id.raw, { x => x.id.raw })
+            let Edge { id: _, from, to, data: was } = e.edges.remove(i) catch { std.NotFound { .. } => return Op<N, E>.SetEdgeData { id, data: move data } }
+            e.edges.insert(i, Edge<E> { id, from, to, data: move data }) ?? ()
+            Op<N, E>.SetEdgeData { id, data: move was }
+        }
+    }
+}
+
+/// Where the first item with an id of at least `raw` is, or would be, in a list sorted by id.
+priv fn first_from<T>(xs: [T], raw: u64, id_of: T -> u64) -> u64 { xs.partition_point({ x => id_of(x) < raw }) }
+
+/// Removes the items with these ids and returns them. Both lists are sorted by id.
+priv fn take_sorted<T>(mut xs: Vec<T>, ids: [u64], id_of: T -> u64) -> Vec<T> {
+    let taken: Vec<T> = []
+    let kept: Vec<T> = []
+    let next: u64 = 0
+    let all = move xs
+    for x in move all {
+        if next < ids.len() && id_of(x) == ids[next] { next += 1; taken.push(move x) } else { kept.push(move x) }
+    }
+    xs = move kept
+    taken
+}
+
+/// Merges two lists that are sorted by id.
+priv fn merge_sorted<T>(move xs: Vec<T>, move more: Vec<T>, id_of: T -> u64) -> Vec<T> {
+    let merged: Vec<T> = Vec.with_capacity<T>(xs.len() + more.len())
+    // Popping from the end is cheap, so turn `more` around first.
+    let rest: Vec<T> = Vec.with_capacity<T>(more.len())
+    while more.try_pop() is .Some(x) { rest.push(move x) }
+    for x in move xs {
+        while !rest.is_empty() && id_of(rest[rest.len() - 1]) < id_of(x) {
+            if rest.try_pop() is .Some(y) { merged.push(move y) }
+        }
+        merged.push(move x)
+    }
+    while rest.try_pop() is .Some(y) { merged.push(move y) }
+    merged
+}

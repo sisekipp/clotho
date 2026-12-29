@@ -10,7 +10,7 @@ Beschreibt den Ausschnitt und die Zoomstufe, mit denen ein Graph betrachtet wird
 Der Kern SHALL Punkte und Rechtecke zwischen Welt- und Bildkoordinaten in beide Richtungen umrechnen.
 
 #### Scenario: Hin und zurück
-- **WHEN** ein Weltpunkt im Bereich von ±100.000 in Bildkoordinaten und zurück umgerechnet wird
+- **WHEN** ein sichtbarer Weltpunkt im Bereich von ±100.000 in Bildkoordinaten und zurück umgerechnet wird
 - **THEN** weicht das Ergebnis um höchstens 0,1 Welteinheiten ab
 
 ### Requirement: Ansicht verschieben

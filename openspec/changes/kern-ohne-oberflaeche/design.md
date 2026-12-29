@@ -31,13 +31,17 @@ Alternative: ein Paket für alles. Das wäre einfacher einzubinden, schlösse ab
 
 ### 2. Ein `Editor<N, E>` besitzt alles, Lesen nur über Funktionen
 
-`N` sind die Daten je Knoten, `E` die Daten je Kante. Graph, Verlauf, Auswahl und Ansicht liegen in privaten Feldern eines `Editor`. Änderungen gehen nur über seine Funktionen, das Lesen über geliehene Ausschnitte. Damit können Auswahl und Verlauf nie vom Graphen abweichen.
+`N` sind die Daten je Knoten, `E` die Daten je Kante. Graph, Verlauf und Auswahl liegen in privaten Feldern eines `Editor`. Die Ansicht ist ein eigener, immer gültiger Wert, den die Anwendung direkt austauscht. Änderungen gehen nur über seine Funktionen, das Lesen über geliehene Ausschnitte. Damit können Auswahl und Verlauf nie vom Graphen abweichen.
 
 React Flow überlässt Knoten und Kanten dagegen dem Zustand der Anwendung und meldet Änderungen über Rückrufe ([API](https://reactflow.dev/api-reference/react-flow)). Das passt zu React, in Blood müsste jede Anwendung die Regeln selbst durchsetzen.
 
-### 3. Kennungen zählen hoch, ein Index führt zum Listenplatz
+### 3. Kennungen zählen hoch, gesucht wird binär
 
-`NodeId` und `EdgeId` sind eigene Typen um eine fortlaufende `u64`. Knoten liegen lückenlos in einem `Vec`, dessen Reihenfolge zugleich die Zeichenreihenfolge ist. Eine `Map` führt von der Kennung zum Platz und wird nach dem Löschen neu aufgebaut.
+`NodeId` und `EdgeId` sind eigene Typen um eine fortlaufende `u64`. Knoten und Kanten liegen lückenlos in je einem `Vec` in der Reihenfolge des Hinzufügens, die zugleich die Zeichenreihenfolge ist. Weil Kennungen nur wachsen und Rückgängig an die alte Stelle zurückschreibt, sind beide Listen immer nach Kennung sortiert. Eine binäre Suche findet jedes Element, ohne dass ein Index zu pflegen wäre.
+
+Soll sich die Zeichenreihenfolge später ändern lassen, braucht sie ein eigenes Feld.
+
+Alternative: eine `Map` von der Kennung zum Platz. So war es zuerst geplant, sie müsste aber nach jedem Löschen neu aufgebaut werden.
 
 Alternative: [`SlotMap`](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/std/slot_map.blood) aus der Standardbibliothek. Sie vergibt Schlüssel selbst und macht sie beim Löschen ungültig, also bekäme ein Knoten nach Rückgängig eine neue Kennung. Außerdem ändert Löschen dort die Reihenfolge. Beides widerspricht den Specs.
 
@@ -63,7 +67,7 @@ Alternative: Momentaufnahmen des ganzen Graphen, wie im [Beispiel von React Flow
 
 ### 7. Löschen arbeitet in einem Durchlauf
 
-Löschen nimmt eine Menge von Kennungen und verdichtet Knoten und Kanten in je einem Durchlauf. Der Verlauf speichert eine Liste aus altem Platz und Element, Rückgängig mischt sie in einem Durchlauf wieder ein. Einzelnes Einfügen würde bei 10.000 Knoten jedes Mal alle folgenden verschieben und wüchse quadratisch.
+Löschen nimmt eine Menge von Kennungen und verdichtet Knoten und Kanten in je einem Durchlauf. Der Verlauf speichert die entfernten Elemente, Rückgängig mischt sie anhand der Kennung in einem Durchlauf wieder ein. Einzelnes Einfügen würde bei 10.000 Knoten jedes Mal alle folgenden verschieben und wüchse quadratisch.
 
 ### 8. Regeln der Anwendung werden beim Aufruf übergeben
 
@@ -83,16 +87,12 @@ Mit Blood 0.0.26 unter Linux in Wegwerf-Paketen ausgeführt:
 | Löschen und Rückgängig eines Knotens mit neu aufgebautem Index bei 10.000 Knoten ohne Kanten | 1,6 ms, ein Lauf im Testmodus |
 | Zugriff auf private Felder aus einem anderen Paket | Compiler lehnt ab |
 | Regel mit eingefangener Variable als Argument aus einem anderen Paket | Test besteht |
-| Daten eines Knotens austauschen und die alten behalten | Test besteht, verlangt `N: std.Storable` an dieser Funktion |
+| Daten eines Knotens austauschen und die alten behalten | `std.mem.replace` verlangt `std.Storable`. Der Kern zerlegt den Knoten stattdessen und nimmt dadurch jeden Typ |
 
-Nur aus dem Quellcode gelesen: das Verhalten von `SlotMap`.
-
-Noch nicht geprüft: Löschen in einem Durchlauf, die Zeiten mit 12.000 Kanten und auf dem Referenzgerät sowie der Kern als WebAssembly. Dafür gibt es eigene Aufgaben.
+Nur aus dem Quellcode gelesen: das Verhalten von `SlotMap`. Messwerte und der Vergleich mit WebAssembly stehen in [`docs/kern.md`](../../../docs/kern.md).
 
 ## Risks / Trade-offs
 
 - [Der Compiler ist jung, generischer Code über Paketgrenzen kann an Grenzen stoßen] → Der erste Aufgabenblock baut Editor und Beispiel in zwei Paketen, bevor der Rest folgt.
-- [`std.Storable` könnte manche Daten der Anwendung ausschließen] → Die Bedingung steht nur an der Funktion zum Austauschen. Wer sie nicht erfüllt, kann alles andere nutzen.
-- [Neuaufbau des Index kostet bei jedem Löschen einen Durchlauf] → Die Zeitgrenzen in den Specs werden gemessen. Reicht es nicht, wird der Index nur ab der ersten geänderten Stelle erneuert.
-- [`f32` verliert bei weit entfernten Koordinaten Genauigkeit] → `ui` rechnet ebenfalls mit `f32`. Die Spec sichert ±100.000 Welteinheiten zu.
+- [`f32` verliert bei weit entfernten Koordinaten Genauigkeit] → `ui` rechnet ebenfalls mit `f32`. Die Spec sichert ±100.000 Welteinheiten für sichtbare Punkte zu.
 - [Der Verlauf hält gelöschte Daten fest] → Grenze von 200 Schritten, einstellbar bis null.
