@@ -11,7 +11,8 @@ blood build clotho_spike_desktop.bench.main --release -o target/bench && target/
 
 spikes/canvas/web/build.sh                      # browser build into target/web, needs wasm-ld
 node spikes/canvas/web/replay.mjs               # same inputs, same end state as the native build
-python3 -m http.server 8123 -d target/web       # then open http://localhost:8123, or /?bench to measure
+python3 -m http.server 8123 -d target/web       # then open http://localhost:8123
+python3 spikes/canvas/web/measure.py            # then open http://localhost:8123/?bench&report
 ```
 
 On macOS, `ui` needs Xcode Command Line Tools 16.3 or newer. The WebAssembly build needs `brew install llvm lld`.

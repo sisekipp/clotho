@@ -56,5 +56,6 @@ export async function run(surface) {
 
   const report = { agent: navigator.userAgent, size: [innerWidth, innerHeight], dpr: devicePixelRatio, gpu: 'gpu' in navigator, results }
   window.benchReport = report
+  if (new URLSearchParams(location.search).has('report')) await fetch('/report', { method: 'POST', body: JSON.stringify(report) })
   out.textContent = JSON.stringify(report, null, 1)
 }
