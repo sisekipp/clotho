@@ -1,0 +1,85 @@
+/// Which part of the world is on screen, and how large.
+namespace clotho_core
+
+/// Maps world to view: `view = world * zoom + offset`. A plain value: every change returns a new one.
+@derive(Copy, Eq, Show)
+pub struct Viewport {
+    priv x: f32
+    priv y: f32
+    priv zoom: f32
+    priv min_zoom: f32
+    priv max_zoom: f32
+}
+
+/// Zoom 1 with the world's origin in the top left corner. Zoom is limited to 0.1 through 4.
+pub fn Viewport.new() -> Viewport { Viewport { x: 0.0, y: 0.0, zoom: 1.0, min_zoom: 0.1, max_zoom: 4.0 } }
+
+/// Where the world's origin shows, in view points.
+pub fn Viewport.offset(v: Viewport) -> Point { Point { x: v.x, y: v.y } }
+
+/// How many view points one world unit takes.
+pub fn Viewport.zoom(v: Viewport) -> f32 { v.zoom }
+
+/// Limits the zoom to `min` through `max` and brings the current zoom into that range, keeping the
+/// view's top left corner in place. Returns `v` unless `0 < min <= max` and both are finite.
+pub fn Viewport.with_zoom_limits(v: Viewport, min: f32, max: f32) -> Viewport {
+    if !(min > 0.0 && min <= max && std.f32.is_finite(max)) { return v }
+    Viewport { min_zoom: min, max_zoom: max, ..v }.zoomed(Point { x: 0.0, y: 0.0 }, 1.0)
+}
+
+/// Where a world point shows.
+pub fn Viewport.to_view(v: Viewport, world: Point) -> Point {
+    Point { x: world.x * v.zoom + v.x, y: world.y * v.zoom + v.y }
+}
+
+/// The world point that shows at `view_point`, such as the pointer.
+pub fn Viewport.to_world(v: Viewport, view_point: Point) -> Point {
+    Point { x: (view_point.x - v.x) / v.zoom, y: (view_point.y - v.y) / v.zoom }
+}
+
+/// Where a world rectangle shows.
+pub fn Viewport.rect_to_view(v: Viewport, world: Rect) -> Rect {
+    let p = v.to_view(Point { x: world.x, y: world.y })
+    Rect { x: p.x, y: p.y, w: world.w * v.zoom, h: world.h * v.zoom }
+}
+
+/// The part of the world that a rectangle on screen covers.
+pub fn Viewport.rect_to_world(v: Viewport, view_rect: Rect) -> Rect {
+    let p = v.to_world(Point { x: view_rect.x, y: view_rect.y })
+    Rect { x: p.x, y: p.y, w: view_rect.w / v.zoom, h: view_rect.h / v.zoom }
+}
+
+/// Moves everything on screen by `dx` and `dy` view points. Returns `v` if either is not finite.
+pub fn Viewport.panned(v: Viewport, dx: f32, dy: f32) -> Viewport {
+    let to = Point { x: v.x + dx, y: v.y + dy }
+    if !valid_point(to) { return v }
+    Viewport { x: to.x, y: to.y, ..v }
+}
+
+/// Moves the view so that `world` shows at `at`, for a drag that holds on to a world point.
+pub fn Viewport.pinned(v: Viewport, world: Point, at: Point) -> Viewport {
+    let to = Point { x: at.x - world.x * v.zoom, y: at.y - world.y * v.zoom }
+    if !valid_point(to) { return v }
+    Viewport { x: to.x, y: to.y, ..v }
+}
+
+/// Zooms by `factor` within the limits, keeping the world point under the view point `at` in place.
+/// Returns `v` for a factor that is not a positive finite number, and at a limit.
+pub fn Viewport.zoomed(v: Viewport, at: Point, factor: f32) -> Viewport {
+    if !std.f32.is_finite(factor) || factor <= 0.0 || !valid_point(at) { return v }
+    let zoom = std.f32.max(v.min_zoom, std.f32.min(v.max_zoom, v.zoom * factor))
+    if zoom == v.zoom { return v }
+    Viewport { zoom, ..v }.pinned(v.to_world(at), at)
+}
+
+/// Centers `world` in a view of size `area`, as large as the limits and `padding` view points on each
+/// side allow. Returns `v` if the padding leaves no room.
+pub fn Viewport.fitted(v: Viewport, world: Rect, area: Size, padding: f32) -> Viewport {
+    let room = Size { w: area.w - padding * 2.0, h: area.h - padding * 2.0 }
+    if !(valid_size(room) && room.w > 0.0 && room.h > 0.0) { return v }
+    let wide = if world.w > 0.0 { room.w / world.w } else { v.max_zoom }
+    let high = if world.h > 0.0 { room.h / world.h } else { v.max_zoom }
+    let zoom = std.f32.max(v.min_zoom, std.f32.min(v.max_zoom, std.f32.min(wide, high)))
+    let middle = Point { x: world.x + world.w * 0.5, y: world.y + world.h * 0.5 }
+    Viewport { zoom, ..v }.pinned(middle, Point { x: area.w * 0.5, y: area.h * 0.5 })
+}

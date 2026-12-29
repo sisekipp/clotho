@@ -1,0 +1,5 @@
+/// Builds, edits and undoes a small graph without a window.
+Package {
+    name: "kern"
+    deps: [Dep { name: "clotho_core" }]
+}

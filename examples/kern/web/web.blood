@@ -1,0 +1,4 @@
+namespace kern_web
+
+@export("replay_digest")
+pub fn replay_digest() -> u64 { kern.replay() }

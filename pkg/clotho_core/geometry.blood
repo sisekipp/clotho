@@ -1,0 +1,46 @@
+/// Points and rectangles. World units and view points share these types.
+namespace clotho_core
+
+/// A place, or a distance in both directions. `y` grows downward.
+@derive(Copy, Eq, Show)
+pub struct Point { pub x: f32, pub y: f32 }
+
+/// A width and a height.
+@derive(Copy, Eq, Show)
+pub struct Size { pub w: f32, pub h: f32 }
+
+/// `x` and `y` are the top left corner.
+@derive(Copy, Eq, Show)
+pub struct Rect { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+/// The rectangle between two opposite corners, given in any order.
+pub fn Rect.from_corners(a: Point, b: Point) -> Rect {
+    let x = std.f32.min(a.x, b.x)
+    let y = std.f32.min(a.y, b.y)
+    Rect { x, y, w: std.f32.max(a.x, b.x) - x, h: std.f32.max(a.y, b.y) - y }
+}
+
+/// Whether all of `inner` lies in `r`. Shared borders count as inside.
+pub fn Rect.contains(r: Rect, inner: Rect) -> bool {
+    inner.x >= r.x && inner.y >= r.y && inner.x + inner.w <= r.x + r.w && inner.y + inner.h <= r.y + r.h
+}
+
+/// Whether the two rectangles share at least a point.
+pub fn Rect.touches(r: Rect, other: Rect) -> bool {
+    other.x <= r.x + r.w && other.y <= r.y + r.h && other.x + other.w >= r.x && other.y + other.h >= r.y
+}
+
+/// The smallest rectangle around both.
+pub fn Rect.union(r: Rect, other: Rect) -> Rect {
+    let x = std.f32.min(r.x, other.x)
+    let y = std.f32.min(r.y, other.y)
+    Rect { x, y, w: std.f32.max(r.x + r.w, other.x + other.w) - x, h: std.f32.max(r.y + r.h, other.y + other.h) - y }
+}
+
+/// A position that can be stored: both numbers are finite.
+priv fn valid_point(p: Point) -> bool { std.f32.is_finite(p.x) && std.f32.is_finite(p.y) }
+
+/// A size that can be stored: both numbers are finite and not negative.
+priv fn valid_size(s: Size) -> bool {
+    std.f32.is_finite(s.w) && std.f32.is_finite(s.h) && s.w >= 0.0 && s.h >= 0.0
+}

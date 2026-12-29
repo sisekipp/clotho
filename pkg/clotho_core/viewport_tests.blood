@@ -1,0 +1,108 @@
+/// The scenarios of the spec `viewport`.
+namespace clotho_core
+
+priv fn near(a: Point, b: Point, by: f32) -> bool { std.f32.abs(a.x - b.x) <= by && std.f32.abs(a.y - b.y) <= by }
+
+test "world and view points convert both ways" {
+    let origin = Point { x: 0.0, y: 0.0 }
+    for w in [Point { x: 100000.0, y: -100000.0 }, Point { x: -99999.5, y: 3.25 }, origin] {
+        for factor in [0.1f32, 0.37, 1.0, 4.0] {
+            // The point is on screen.
+            let v = Viewport.new().zoomed(origin, factor).pinned(w, Point { x: 700.0, y: 300.0 })
+            assert near(v.to_world(v.to_view(w)), w, 0.1)
+        }
+    }
+    let v = Viewport.new().zoomed(origin, 2.0).panned(10.0, 20.0)
+    let r = Rect { x: -5.0, y: 5.0, w: 30.0, h: 40.0 }
+    assert v.rect_to_view(r) == Rect { x: 0.0, y: 30.0, w: 60.0, h: 80.0 }
+    assert v.rect_to_world(v.rect_to_view(r)) == r
+}
+
+test "panning is in view points" {
+    let v = Viewport.new().zoomed(Point { x: 0.0, y: 0.0 }, 2.0)
+    let w = Point { x: 12.0, y: -7.0 }
+    let p = v.to_view(w)
+    assert v.panned(50.0, 0.0).to_view(w) == Point { x: p.x + 50.0, y: p.y }
+    assert v.panned(0.0 / 0.0, 0.0) == v
+}
+
+test "zooming keeps the point under the pointer" {
+    let at = Point { x: 333.0, y: 222.0 }
+    let v = Viewport.new().pinned(Point { x: 90000.0, y: -4000.0 }, at)
+    let w = v.to_world(at)
+    for factor in [1.1f32, 0.5, 3.0, 0.9, 0.05, 40.0] {
+        v = v.zoomed(at, factor)
+        assert near(v.to_view(w), at, 0.5)
+        assert v.zoom() >= 0.1 && v.zoom() <= 4.0
+    }
+    assert v.zoom() == 4.0 && v.zoomed(Point { x: 1.0, y: 2.0 }, 1.5) == v
+    for bad in [0.0f32, -1.0, 0.0 / 0.0, 1.0 / 0.0] { assert v.zoomed(at, bad) == v }
+}
+
+test "zoom limits can be set" {
+    let v = Viewport.new().with_zoom_limits(0.5, 0.8)
+    assert v.zoom() == 0.8
+    assert v.with_zoom_limits(0.0, 1.0) == v && v.with_zoom_limits(2.0, 1.0) == v
+    assert v.zoomed(Point { x: 0.0, y: 0.0 }, 0.01).zoom() == 0.5
+}
+
+priv fn scattered() -> Editor<(), ()> {
+    let e = Editor.new<(), ()>()
+    for p in [Point { x: -900.0, y: -50.0 }, Point { x: 300.0, y: 700.0 }, Point { x: 0.0, y: 0.0 }] {
+        let _ = e.add_node(p, Size { w: 100.0, h: 40.0 }, [], ()) catch { _ => continue }
+    }
+    e
+}
+
+test "fitting shows every node with the padding around it" {
+    let e = scattered()
+    e.fit_all(Size { w: 1200.0, h: 800.0 }, 40.0)
+    let left: f32 = 1200.0
+    let top: f32 = 800.0
+    let right: f32 = 0.0
+    let bottom: f32 = 0.0
+    for n in e.nodes() {
+        let r = e.viewport.rect_to_view(n.rect())
+        left = std.f32.min(left, r.x)
+        top = std.f32.min(top, r.y)
+        right = std.f32.max(right, r.x + r.w)
+        bottom = std.f32.max(bottom, r.y + r.h)
+    }
+    assert left >= 39.9 && top >= 39.9 && right <= 1160.1 && bottom <= 760.1
+    // Centered, and as large as the room allows.
+    assert std.f32.abs(left + right - 1200.0) < 0.2 && std.f32.abs(top + bottom - 800.0) < 0.2
+    assert left < 40.1 || top < 40.1
+}
+
+test "fitting the selection respects the limits" {
+    let e = scattered()
+    e.select_only_node(e.nodes()[2].id)?
+    e.fit_selected(Size { w: 1200.0, h: 800.0 }, 40.0)
+    assert e.viewport.zoom() == 4.0
+    assert near(e.viewport.to_view(Point { x: 50.0, y: 20.0 }), Point { x: 600.0, y: 400.0 }, 0.1)
+}
+
+test "fitting nothing, or into nothing, changes nothing" {
+    let e = Editor.new<(), ()>()
+    let v = e.viewport.panned(3.0, 4.0)
+    e.viewport = v
+    e.fit_all(Size { w: 1200.0, h: 800.0 }, 40.0)
+    assert e.viewport == v
+    let full = scattered()
+    full.viewport = v
+    full.fit_selected(Size { w: 1200.0, h: 800.0 }, 40.0)
+    full.fit_all(Size { w: 80.0, h: 800.0 }, 40.0)
+    assert full.viewport == v
+}
+
+test "nodes that reach into the view are visible" {
+    let e = scattered()
+    let ids = [n.id for n in e.nodes()]
+    let area = Size { w: 200.0, h: 200.0 }
+    assert e.visible_nodes(area) == [ids[2]]
+    // Only a corner of the node at the origin is left at the top left.
+    e.viewport = e.viewport.panned(-99.0, -39.0)
+    assert e.visible_nodes(area) == [ids[2]]
+    e.viewport = e.viewport.panned(-2.0, 0.0)
+    assert e.visible_nodes(area).is_empty()
+}

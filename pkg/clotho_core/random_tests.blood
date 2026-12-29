@@ -1,0 +1,123 @@
+/// Thousands of random edits, checked against digests of every earlier state.
+namespace clotho_core
+
+priv struct Dice { seed: u64 }
+
+@overflow(wrap)
+priv fn Dice.roll(mut d: Dice, below: u64) -> u64 {
+    d.seed = d.seed * 6364136223846793005 + 1442695040888963407
+    (d.seed >> 33) % below
+}
+
+@overflow(wrap)
+priv fn stir(h: u64, x: u64) -> u64 { (h ^ x ^ (x >> 29)) * 1099511628211 }
+
+priv fn digest(e: Editor<u64, u64>) -> u64 {
+    let h: u64 = 1469598103934665603
+    for n in e.nodes {
+        h = stir(stir(h, n.id.raw), n.data)
+        for f in [n.at.x, n.at.y, n.size.w, n.size.h] { h = stir(h, f.to_bits().to_u64()) }
+        for p in n.handles { h = stir(stir(h, p.id.to_u64()), if p.kind == .Source { 1 } else { 2 }) }
+    }
+    for x in e.edges {
+        for v in [x.id.raw, x.from.node.raw, x.from.handle.to_u64(), x.to.node.raw, x.to.handle.to_u64(), x.data] { h = stir(h, v) }
+    }
+    h
+}
+
+/// Whether the graph is valid: sorted ids, no loose or double edge, nothing selected that is gone.
+priv fn sound(e: Editor<u64, u64>) -> bool {
+    for i in 1..e.nodes.len() { if e.nodes[i - 1].id.raw >= e.nodes[i].id.raw { return false } }
+    for i in 0..e.edges.len() {
+        let x = e.edges[i]
+        if i > 0 && e.edges[i - 1].id.raw >= x.id.raw { return false }
+        let .Some(a) = node_index(e.nodes, x.from.node) else { return false }
+        let .Some(b) = node_index(e.nodes, x.to.node) else { return false }
+        if a == b || !has_handle(e.nodes[a].handles, x.from.handle, .Source) || !has_handle(e.nodes[b].handles, x.to.handle, .Target) { return false }
+        for j in 0..i { if e.edges[j].from == x.from && e.edges[j].to == x.to { return false } }
+    }
+    for id in e.selected_nodes.items_view() { if node_index(e.nodes, id) is .None { return false } }
+    for id in e.selected_edges.items_view() { if edge_index(e.edges, id) is .None { return false } }
+    true
+}
+
+priv fn some_handles(mut d: Dice) -> Vec<Handle> {
+    let hs: Vec<Handle> = []
+    for id in 1..4u32 {
+        if d.roll(5) > 0 { hs.push(Handle { id, kind: if d.roll(8) == 0 || id == 1 { .Target } else { .Source }, side: .Left }) }
+    }
+    hs
+}
+
+/// One random edit. It may be refused, and then changes nothing.
+priv fn edit_somehow(mut e: Editor<u64, u64>, mut d: Dice) {
+    let p = Point { x: d.roll(1000).to_f32(), y: d.roll(1000).to_f32() - 500.0 }
+    let count = e.nodes.len()
+    if count == 0 || (count < 30 && d.roll(4) == 0) {
+        let _ = e.add_node(p, Size { w: 50.0, h: 20.0 }, some_handles(mut d), d.roll(99)) catch { _ => return }
+        return
+    }
+    let a = e.nodes[d.roll(count)].id
+    let b = e.nodes[d.roll(count)].id
+    let edge = if e.edges.is_empty() { EdgeId { raw: 0 } } else { e.edges[d.roll(e.edges.len())].id }
+    let what = d.roll(16)
+    try {
+        if what < 6 {
+            let _ = e.connect(Port { node: a, handle: 1 + d.roll(3).to_u32() }, Port { node: b, handle: 1 + d.roll(3).to_u32() }, d.roll(99))?
+        } else if what < 8 { e.move_node(a, p)?
+        } else if what == 8 { e.resize_node(a, Size { w: p.x, h: 5.0 })?
+        } else if what == 9 { e.set_handles(a, some_handles(mut d))?
+        } else if what == 10 { e.set_node_data(a, d.roll(99))?
+        } else if what == 11 { e.set_edge_data(edge, d.roll(99))?
+        } else if what == 12 { e.remove_node(a)?
+        } else if what == 13 { e.remove_edge(edge)?
+        } else if what == 14 { e.toggle_node(a)?; e.toggle_edge(edge)?
+        } else if d.roll(6) == 0 { let _ = e.remove_selected() }
+    } catch { _ => {} }
+}
+
+test "10000 random edits, undos and redos keep the graph sound" {
+    let e = Editor.new<u64, u64>()
+    e.set_undo_limit(100000)
+    let d = Dice { seed: 42 }
+    // `past` holds the digest after every step that can be undone, `future` after those to redo.
+    let past: Vec<u64> = [digest(e)]
+    let future: Vec<u64> = []
+    let undone: u64 = 0
+    let redone: u64 = 0
+    let cancelled: u64 = 0
+    for _ in 0..10000u64 {
+        let kind = d.roll(20)
+        if kind < 4 {
+            assert e.undo() == (past.len() > 1)
+            if past.len() > 1 { future.push(past.pop()?); undone += 1 }
+        } else if kind < 7 {
+            assert e.redo() == !future.is_empty()
+            if !future.is_empty() { past.push(future.pop()?); redone += 1 }
+        } else {
+            let group = kind < 10
+            let steps = e.history.undo.len()
+            if group { e.begin()? }
+            for _ in 0..(if group { 1 + d.roll(6) } else { 1 }) { edit_somehow(mut e, mut d) }
+            if group {
+                if d.roll(3) == 0 { assert e.cancel(); cancelled += 1 } else { let _ = e.commit() }
+            }
+            if e.history.undo.len() > steps {
+                assert e.history.undo.len() == steps + 1
+                past.push(digest(e))
+                future.clear()
+            }
+        }
+        assert digest(e) == past[past.len() - 1]
+        assert sound(e)
+    }
+    assert undone > 1000 && redone > 300 && cancelled > 300
+    let last = digest(e)
+    let steps: u64 = 0
+    while e.undo() { steps += 1; assert digest(e) == past[past.len() - 1 - steps] }
+    assert steps == past.len() - 1 && e.nodes().is_empty() && e.edges().is_empty()
+    while e.redo() {}
+    // Redo also brings back steps that were undone when the loop ended.
+    while e.history.undo.len() > steps { assert e.undo() }
+    assert digest(e) == last
+}

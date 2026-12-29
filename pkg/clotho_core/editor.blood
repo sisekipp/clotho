@@ -1,0 +1,229 @@
+/// The editor: one graph with its history, selection and viewport.
+namespace clotho_core
+
+/// Owns a graph whose nodes carry an `N` and whose edges carry an `E`, both chosen by the application.
+/// The graph can be read freely and changed only through these functions, which keep it valid and
+/// record how to undo each change.
+pub struct Editor<N, E> {
+    /// Not part of the history: undo never moves the view.
+    pub viewport: Viewport
+    priv nodes: Vec<Node<N>>
+    priv edges: Vec<Edge<E>>
+    priv next_id: u64
+    priv self_links: bool
+    priv selected_nodes: Set<NodeId>
+    priv selected_edges: Set<EdgeId>
+    priv history: History<N, E>
+}
+
+/// An empty graph, at zoom 1 and with nothing to undo.
+pub fn Editor.new<N, E>() -> Editor<N, E> {
+    Editor<N, E> {
+        viewport: Viewport.new()
+        nodes: []
+        edges: []
+        next_id: 1
+        self_links: false
+        selected_nodes: Set.new<NodeId>()
+        selected_edges: Set.new<EdgeId>()
+        history: new_history<N, E>()
+    }
+}
+
+/// All nodes, in the order they were added.
+pub fn Editor.nodes<N, E>(e: Editor<N, E>) -> [Node<N>] { e.nodes[..] }
+
+/// All edges, in the order they were added.
+pub fn Editor.edges<N, E>(e: Editor<N, E>) -> [Edge<E>] { e.edges[..] }
+
+/// The node with this id, or `None` if it is gone.
+pub fn Editor.node<N, E>(e: Editor<N, E>, id: NodeId) -> Option<view Node<N>> {
+    let .Some(i) = node_index(e.nodes, id) else { return .None }
+    .Some(e.nodes[i])
+}
+
+/// The edge with this id, or `None` if it is gone.
+pub fn Editor.edge<N, E>(e: Editor<N, E>, id: EdgeId) -> Option<view Edge<E>> {
+    let .Some(i) = edge_index(e.edges, id) else { return .None }
+    .Some(e.edges[i])
+}
+
+/// Adds a node on top of the others.
+pub fn Editor.add_node<N, E>(mut e: Editor<N, E>, at: Point, size: Size, move handles: Vec<Handle>, move data: N) -> NodeId fails { BadNode } {
+    check_geometry(at, size)?
+    check_handles(handles)?
+    let id = NodeId { raw: take_id(mut e) }
+    edit(mut e, Op<N, E>.PutNodes { nodes: [Node<N> { id, at, size, handles: move handles, data: move data }] })
+    id
+}
+
+/// Puts the node's top left corner at `at`.
+pub fn Editor.move_node<N, E>(mut e: Editor<N, E>, id: NodeId, at: Point) fails { UnknownNode, BadNode } {
+    let size = e.nodes[index_of_node(e, id)?].size
+    e.place(id, at, size)?
+}
+
+/// Gives the node a new size. Its top left corner stays.
+pub fn Editor.resize_node<N, E>(mut e: Editor<N, E>, id: NodeId, size: Size) fails { UnknownNode, BadNode } {
+    let at = e.nodes[index_of_node(e, id)?].at
+    e.place(id, at, size)?
+}
+
+priv fn Editor.place<N, E>(mut e: Editor<N, E>, id: NodeId, at: Point, size: Size) fails { BadNode } {
+    check_geometry(at, size)?
+    edit(mut e, Op<N, E>.Place { id, at, size })
+}
+
+/// Replaces the node's handles. Edges stay if their handle is still there with the same kind.
+pub fn Editor.set_handles<N, E>(mut e: Editor<N, E>, id: NodeId, move handles: Vec<Handle>) fails { UnknownNode, BadNode } {
+    let _ = index_of_node(e, id)?
+    check_handles(handles)?
+    let loose = [x.id.raw for x in e.edges
+        if (x.from.node == id && !has_handle(handles, x.from.handle, .Source)) || (x.to.node == id && !has_handle(handles, x.to.handle, .Target))]
+    let ops: Vec<Op<N, E>> = []
+    if !loose.is_empty() { ops.push(Op<N, E>.TakeEdges { ids: move loose }) }
+    ops.push(Op<N, E>.SetHandles { id, handles: move handles })
+    edit_all(mut e, move ops)
+}
+
+/// Replaces the application's data in a node.
+pub fn Editor.set_node_data<N, E>(mut e: Editor<N, E>, id: NodeId, move data: N) fails { UnknownNode } {
+    let _ = index_of_node(e, id)?
+    edit(mut e, Op<N, E>.SetNodeData { id, data: move data })
+}
+
+/// Replaces the application's data in an edge.
+pub fn Editor.set_edge_data<N, E>(mut e: Editor<N, E>, id: EdgeId, move data: E) fails { UnknownEdge } {
+    if edge_index(e.edges, id) is .None { fail UnknownEdge { id } }
+    edit(mut e, Op<N, E>.SetEdgeData { id, data: move data })
+}
+
+/// Allows or forbids edges from a node to itself. They are forbidden at first; existing ones stay.
+pub fn Editor.allow_self_links<N, E>(mut e: Editor<N, E>, allow: bool) { e.self_links = allow }
+
+/// Whether [[Editor.connect]] would accept these ends.
+pub fn Editor.check_link<N, E>(e: Editor<N, E>, from: Port, to: Port) fails { Rejected } {
+    e.check_link_if(from, to, { (_a: Node<N>, _x: Handle, _b: Node<N>, _y: Handle) -> bool => true })?
+}
+
+/// As [[Editor.check_link]], and then asks `rule` about the source node, its handle, the target node
+/// and its handle.
+pub fn Editor.check_link_if<N, E>(e: Editor<N, E>, from: Port, to: Port, rule: (Node<N>, Handle, Node<N>, Handle) -> bool) fails { Rejected } {
+    let .Some(a) = node_index(e.nodes, from.node) else { fail Rejected.UnknownPort { port: from } }
+    let .Some(b) = node_index(e.nodes, to.node) else { fail Rejected.UnknownPort { port: to } }
+    let .Some(x) = e.nodes[a].handle(from.handle) else { fail Rejected.UnknownPort { port: from } }
+    let .Some(y) = e.nodes[b].handle(to.handle) else { fail Rejected.UnknownPort { port: to } }
+    if x.kind != .Source || y.kind != .Target { fail Rejected.WrongDirection }
+    if a == b && !e.self_links { fail Rejected.SameNode }
+    for old in e.edges { if old.from == from && old.to == to { fail Rejected.Exists { edge: old.id } } }
+    if !rule(e.nodes[a], x, e.nodes[b], y) { fail Rejected.Refused }
+}
+
+/// Adds an edge from a source to a target handle.
+pub fn Editor.connect<N, E>(mut e: Editor<N, E>, from: Port, to: Port, move data: E) -> EdgeId fails { Rejected } {
+    e.check_link(from, to)?
+    add_edge(mut e, from, to, move data)
+}
+
+/// As [[Editor.connect]], if `rule` agrees. See [[Editor.check_link_if]].
+pub fn Editor.connect_if<N, E>(mut e: Editor<N, E>, from: Port, to: Port, move data: E, rule: (Node<N>, Handle, Node<N>, Handle) -> bool) -> EdgeId fails { Rejected } {
+    e.check_link_if(from, to, rule)?
+    add_edge(mut e, from, to, move data)
+}
+
+/// Removes a node and the edges on it.
+pub fn Editor.remove_node<N, E>(mut e: Editor<N, E>, id: NodeId) fails { UnknownNode } {
+    let _ = index_of_node(e, id)?
+    remove_all(mut e, [id.raw], [])
+}
+
+/// Removes an edge. Its nodes stay.
+pub fn Editor.remove_edge<N, E>(mut e: Editor<N, E>, id: EdgeId) fails { UnknownEdge } {
+    if edge_index(e.edges, id) is .None { fail UnknownEdge { id } }
+    edit(mut e, Op<N, E>.TakeEdges { ids: [id.raw] })
+}
+
+/// Starts a group: everything up to [[Editor.commit]] becomes one step for undo. Groups do not nest.
+pub fn Editor.begin<N, E>(mut e: Editor<N, E>) fails { GroupOpen } {
+    if e.history.open { fail GroupOpen {} }
+    e.history.open = true
+}
+
+/// Ends the group. Returns false if it changed nothing, or if there is none.
+pub fn Editor.commit<N, E>(mut e: Editor<N, E>) -> bool {
+    if !e.history.open { return false }
+    close_step(mut e)
+}
+
+/// Ends the group and takes back what it changed. Returns false if there is none.
+pub fn Editor.cancel<N, E>(mut e: Editor<N, E>) -> bool {
+    if !e.history.open { return false }
+    drop_group(mut e)
+    true
+}
+
+/// Whether a group is open.
+pub fn Editor.in_group<N, E>(e: Editor<N, E>) -> bool { e.history.open }
+
+/// Takes back the last step. Returns false if there is none, or while a group is open.
+pub fn Editor.undo<N, E>(mut e: Editor<N, E>) -> bool {
+    if !e.can_undo() { return false }
+    undo_step(mut e)
+    true
+}
+
+/// Repeats the step that was taken back last. Returns false if there is none, or while a group is open.
+pub fn Editor.redo<N, E>(mut e: Editor<N, E>) -> bool {
+    if !e.can_redo() { return false }
+    redo_step(mut e)
+    true
+}
+
+/// Whether [[Editor.undo]] would do something.
+pub fn Editor.can_undo<N, E>(e: Editor<N, E>) -> bool { !e.history.open && !e.history.undo.is_empty() }
+
+/// Whether [[Editor.redo]] would do something.
+pub fn Editor.can_redo<N, E>(e: Editor<N, E>) -> bool { !e.history.open && !e.history.redo.is_empty() }
+
+/// Keeps at most `steps` steps for undo, 200 at first. Zero turns undo off.
+pub fn Editor.set_undo_limit<N, E>(mut e: Editor<N, E>, steps: u64) {
+    e.history.limit = steps
+    trim(mut e)
+}
+
+priv fn take_id<N, E>(mut e: Editor<N, E>) -> u64 {
+    let raw = e.next_id
+    e.next_id += 1
+    raw
+}
+
+priv fn add_edge<N, E>(mut e: Editor<N, E>, from: Port, to: Port, move data: E) -> EdgeId {
+    let id = EdgeId { raw: take_id(mut e) }
+    edit(mut e, Op<N, E>.PutEdges { edges: [Edge<E> { id, from, to, data: move data }] })
+    id
+}
+
+/// Removes these nodes, these edges and every edge on the nodes, as one step. Both lists are sorted.
+priv fn remove_all<N, E>(mut e: Editor<N, E>, move nodes: Vec<u64>, edges: [u64]) {
+    let gone = [x.id.raw for x in e.edges if holds(nodes, x.from.node.raw) || holds(nodes, x.to.node.raw) || holds(edges, x.id.raw)]
+    let ops: Vec<Op<N, E>> = []
+    if !gone.is_empty() { ops.push(Op<N, E>.TakeEdges { ids: move gone }) }
+    if !nodes.is_empty() { ops.push(Op<N, E>.TakeNodes { ids: move nodes }) }
+    edit_all(mut e, move ops)
+}
+
+/// Whether the sorted list `ids` has `raw`.
+priv fn holds(ids: [u64], raw: u64) -> bool {
+    let i = ids.partition_point({ x => x < raw })
+    i < ids.len() && ids[i] == raw
+}
+
+priv fn has_handle(handles: [Handle], id: u32, kind: HandleKind) -> bool {
+    for h in handles { if h.id == id { return h.kind == kind } }
+    false
+}
+
+priv fn index_of_node<N, E>(e: Editor<N, E>, id: NodeId) -> u64 fails { UnknownNode } {
+    let .Some(i) = node_index(e.nodes, id) else { fail UnknownNode { id } }
+    i
+}
