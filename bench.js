@@ -1,4 +1,4 @@
-// Pans, zooms and drags a node for ten seconds each, one input per animation frame.
+// Waits, pans, zooms and drags a node for ten seconds each, one input per animation frame.
 // "work" is the time Blood, layout, encoding and canvas labels take on the main thread.
 // "gap" is the time between two animation frames. GPU time shows up only in the gap.
 const SECONDS = Number(new URLSearchParams(location.search).get('bench')) || 10
@@ -40,9 +40,22 @@ export async function run(surface) {
   const cx = innerWidth / 2, cy = innerHeight - 20
   const results = []
 
+  // A control: frames missed here are not Clotho's doing.
+  results.push(await measure('idle', () => {}))
+
   pointer(surface, 'pointerdown', cx, cy)
   results.push(await measure('pan', i => pointer(surface, 'pointermove', cx + 60 * Math.sin(i / 20), cy + 15 * Math.cos(i / 20))))
   pointer(surface, 'pointerup', cx, cy)
+
+  // The most names on screen: just above the zoom at which they appear.
+  const wheel = deltaY => surface.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 20, clientY: 40, deltaY }))
+  wheel(-48)
+  for (let i = 0; i < 30; i++) await frame()
+  pointer(surface, 'pointerdown', cx, cy)
+  results.push(await measure('pan with names', i => pointer(surface, 'pointermove', cx + 60 * Math.sin(i / 20), cy + 15 * Math.cos(i / 20))))
+  pointer(surface, 'pointermove', cx, cy)
+  pointer(surface, 'pointerup', cx, cy)
+  wheel(48)
 
   results.push(await measure('zoom', i => surface.dispatchEvent(new WheelEvent('wheel', {
     bubbles: true, cancelable: true, clientX: cx, clientY: innerHeight / 2, deltaY: i % 40 < 20 ? -8 : 8,
