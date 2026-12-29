@@ -2,5 +2,5 @@
 Package {
     name: "kern_cli"
     entry: "kern_cli.main"
-    deps: [Dep { name: "kern" }]
+    deps: [Dep { name: "kern" }, Dep { name: "clotho_core" }]
 }

@@ -1,13 +1,9 @@
 namespace kern_cli
 
-pub fn main() fails { std.sys.IoError } {
+pub fn main() fails { std.sys.IoError, clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownNode, clotho_core.GroupOpen } {
     provide { std.sys.Host } {
         let args = std.os.args()
-        let lines: Vec<str> = if args.len() > 0 && args[0] == "bench" {
-            kern.bench() catch { why => ["the benchmark failed: $why"] }
-        } else {
-            kern.tour() catch { why => ["the tour failed: $why"] }
-        }
+        let lines = if args.len() > 0 && args[0] == "bench" { kern.bench()? } else { kern.tour()? }
         for line in lines { std.sys.Stdio.write_out("$line\n")? }
     }
 }
