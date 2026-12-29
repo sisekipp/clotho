@@ -101,7 +101,7 @@ Referenzgerät ist ein Mac mini mit der aktuellen Chrome-Version. Der Messberich
 
 ## Risks / Trade-offs
 
-- [500 Knoten plus 38 Zeichenflächen sind im Browser zu langsam] → Zuerst messen. Danach unter Zoom 0,4 den Knoteninhalt vereinfachen und Unverändertes zwischenspeichern.
+- [500 Knoten plus 38 Zeichenflächen sind im Browser zu langsam] → Zuerst messen. Danach den Knoteninhalt bei kleinem Zoom vereinfachen: Unter 0,3 entfallen die Namen, sie wären keine 4 Punkte hoch und Unverändertes zwischenspeichern.
 - [Skalierter Text wirkt unscharf] → Eingetreten und mit dem Nachtrag zu Entscheidung 2 behoben. Zusätzlich bei 0,1, 0,5, 1, 2 und 4 mit Bildschirmfotos prüfen und im Bericht festhalten.
 - [Knoten mit eigenem Mausrad-Verhalten blockieren den Zoom] → Nach 0.0.26 ist im Entwicklungszweig beschrieben, dass [unbenutzte Mausrad-Ereignisse nach außen weitergereicht werden](https://github.com/anomalyco/blood/blob/84fd4b063bcdd97e1305e833da76d99f8473705e/pkg/ui/view.blood). Bis dahin fängt im Prototyp nur der Canvas das Mausrad ab.
 - [Ein Blood-Update bricht den Code] → Version festschreiben, Upgrades als eigene Changes.

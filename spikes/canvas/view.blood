@@ -5,6 +5,8 @@ namespace clotho_spike
 pub const EDGES_PER_CANVAS: u64 = 16
 
 const FONT_PT: f32 = 13.0
+/// Below this zoom, names would be under 4 points tall. They are left out, which saves most of the text work.
+pub const NAME_MIN_ZOOM: f32 = 0.3
 
 priv struct Curve { a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt, d: ui.canvas.Pt }
 
@@ -120,7 +122,7 @@ priv fn nodes(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.row("node", ui.Box { style: body, w: .Fixed(NODE_W * q), h: .Fixed(NODE_H * q), align: .Center, gap: 6.0 * q }) { mut v =>
                 v.on_drag { ev => .Some(.DragNode { ix, phase: phase_of(ev.kind), start: start_of(ev), at: at_of(ev) }) }
                 v.rect("in", ui.Box { style: dot, w: .Fixed(size), h: .Fixed(size) })
-                v.text_box("name", "Node ${i}", .Fill, .Hug, name)
+                if z >= NAME_MIN_ZOOM { v.text_box("name", "Node ${i}", .Fill, .Hug, name) } else { v.space() }
                 v.rect("out", ui.Box { style: dot, w: .Fixed(size), h: .Fixed(size) })
                 v.on_drag { ev => .Some(.Connect { from: ix, phase: phase_of(ev.kind), at: at_of(ev) }) }
             }

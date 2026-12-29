@@ -148,6 +148,16 @@ test "the replay ends in the state the browser build must reach" {
     assert s.digest() == REPLAY_DIGEST
 }
 
+test "names disappear when they would be too small to read" {
+    let s = State.new()
+    s.nodes.push(Vec2 { x: 100.0, y: 100.0 })
+    s.look(Viewport { zoom: 0.29 })
+    let w = scene()
+    let sh = ui.Window.headless(.Dark)
+    frame(s, mut w, mut sh)
+    assert sh.core.fb.runs.len() == 0 && sh.core.fb.quads.len() >= 3
+}
+
 test "node text is drawn unscaled at rest and settles after a zoom" {
     let s = State.new()
     s.nodes.push(Vec2 { x: 100.0, y: 100.0 })

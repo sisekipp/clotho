@@ -2,7 +2,7 @@
 """Serves target/web on localhost and waits for one benchmark report.
 
 Open http://localhost:8123/?bench&report in a visible browser tab. The page measures for about
-30 seconds and posts its numbers here; they are printed and written to target/web-bench.json.
+50 seconds and posts its numbers here; they are printed and written to target/web-bench.json.
 """
 import functools
 import http.server

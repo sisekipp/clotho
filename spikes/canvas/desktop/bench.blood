@@ -6,14 +6,14 @@ const TICK_NS: u64 = 16666667
 const FRAMES: u64 = 600
 
 @derive(Copy, Eq, Show)
-enum Scenario { Pan, Zoom, Drag }
+enum Scenario { Pan, PanNames, Zoom, Drag }
 
 priv fn wave(i: u64) -> f32 { std.f32.sin(i.to_f32() / 20.0) }
 
 /// The input for frame `i`; the pointer went down at `from`.
 priv fn input(sc: Scenario, i: u64, from: clotho_spike.Vec2) -> ui.Input {
     match sc {
-        .Pan => .Move { x: from.x + 60.0 * wave(i), y: from.y + 15.0 * wave(i + 31) }
+        .Pan | .PanNames => .Move { x: from.x + 60.0 * wave(i), y: from.y + 15.0 * wave(i + 31) }
         .Zoom => .Wheel { x: from.x, y: from.y, dy: if i % 40 < 20 { -8.0 } else { 8.0 } }
         .Drag => .Move { x: from.x + 200.0 + 150.0 * wave(i), y: from.y + 200.0 }
     }
@@ -41,6 +41,12 @@ priv fn run_all() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     // The middle bottom of node 0, clear of its handles.
     let node = clotho_spike.Vec2 { x: 37.5, y: 49.0 }
     measure(.Pan, pane, mut s, mut w, mut sh)
+    // The most names on screen: just above the zoom at which they appear.
+    s.look(clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.31 })
+    w.invalidate()
+    frame(s, mut w, mut sh)
+    measure(.PanNames, pane, mut s, mut w, mut sh)
+    s.look(clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
     measure(.Zoom, clotho_spike.Vec2 { x: 640.0, y: 400.0 }, mut s, mut w, mut sh)
     s.look(clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
     s.nodes[0] = clotho_spike.Vec2 { x: 0.0, y: 0.0 }
