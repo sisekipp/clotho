@@ -1,6 +1,6 @@
 """Turns the banner into what the film needs: mark.png (the logo without its middle strand),
-type.png (the name and the two lines) and strand.blood (that strand as triangles, because the
-camera flies through its knot).
+type.png (the name and the two lines), strand.blood (that strand as triangles, because the
+camera flies through its knot) and graph.blood.
 
     python3 assets.py ../../docs/assets/banner-dark.svg JetBrainsMono.ttf OUT_DIR
 """
@@ -12,9 +12,16 @@ import sys
 import mapbox_earcut
 import numpy as np
 
+import graph
+
 # The middle strand's knot: its outline and its hole, found by their bounding boxes.
 STRAND = ((134.1, 279.7), (144.3, 338.1))
 PX_PER_UNIT = 6
+# x, y, w, h of the nodes "amount", "color" and "wave", also in clotho.blood: the wide cut, then the tall one.
+HEROES = (
+    ((-335, -60, 240, 170), (-45, 45, 200, 210), (285, -20, 330, 270)),
+    ((-110, -235, 270, 130), (120, -50, 210, 140), (-15, 167, 390, 170)),
+)
 # The logo ends left of this line, the type starts right of it.
 TYPE_FROM = 250
 
@@ -73,6 +80,8 @@ def main(svg_path, font_path, out):
         "/// Written by assets.py.\n"
         f"namespace bloodshot.clotho\n\npub const STRAND: [[f32; 7]; {len(rows)}] = [\n{lines}\n]\n"
     )
+
+    graph.build(out / "mark.png", (outer, hole), HEROES, out)
 
     from fontTools.ttLib import TTFont
     from fontTools.varLib.instancer import instantiateVariableFont

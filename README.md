@@ -22,7 +22,7 @@ Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)
 <a href="docs/media/clotho.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/clotho-still.webp">
-    <img src="docs/media/clotho.webp" alt="The camera flies through the knot in Clotho's logo. A pointer connects the nodes load, clean and plot with a red thread, then the view pulls back to 500 connected nodes and out through the knot again." width="860">
+    <img src="docs/media/clotho.webp" alt="The camera dives through the knot in Clotho's logo. A pointer drags a slider, and the change runs along a red thread to a color and on to a wave. Then the view pulls back to 500 connected nodes, which come together to form the face of the logo." width="860">
   </picture>
 </a>
 
@@ -30,8 +30,8 @@ Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)
 
 </div>
 
-It is an animation, not a screen recording. The graph in it, 500 nodes and 600 edges, is the one the
-[prototype](spikes/canvas) runs.
+It is an animation, not a screen recording: Clotho has no nodes with sliders yet. The [prototype](spikes/canvas) already
+runs a graph of the same size, 500 nodes and 600 edges.
 
 ## What it will be
 
