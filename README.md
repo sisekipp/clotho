@@ -31,7 +31,7 @@ Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)
 </div>
 
 It is an animation, not a screen recording. The graph in it, 500 nodes and 600 edges, is the one the
-[prototype](docs/machbarkeit.md) runs.
+[prototype](spikes/canvas) runs.
 
 ## What it will be
 
