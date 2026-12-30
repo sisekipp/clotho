@@ -1,10 +1,10 @@
-/// The shape of an edge, in view points.
+/// The curve of an edge, and distances, in view points.
 namespace clotho
 
 @derive(Copy)
 priv struct Curve { a: clotho_core.Point, b: clotho_core.Point, c: clotho_core.Point, d: clotho_core.Point }
 
-/// How finely [[curve_distance]] follows the curve.
+/// How finely a curve is followed to measure it.
 const PIECES: u32 = 32
 
 priv fn opposite(s: clotho_core.Side) -> clotho_core.Side {
@@ -35,24 +35,10 @@ priv fn hull(k: Curve) -> clotho_core.Rect {
 }
 
 /// The place `t` of the way along, from 0 to 1.
-priv fn Curve.at(k: Curve, t: f32) -> clotho_core.Point {
+priv fn curve_at(k: Curve, t: f32) -> clotho_core.Point {
     let s = 1.0 - t
     let (a, b, c, d) = (s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t)
     .{ x: a * k.a.x + b * k.b.x + c * k.c.x + d * k.d.x, y: a * k.a.y + b * k.b.y + c * k.c.y + d * k.d.y }
-}
-
-/// How far `p` is from the curve, if that is at most `reach`.
-priv fn curve_distance(k: Curve, p: clotho_core.Point, reach: f32) -> Option<f32> {
-    let near = clotho_core.Rect { x: p.x - reach, y: p.y - reach, w: reach * 2.0, h: reach * 2.0 }
-    if !hull(k).touches(near) { return .None }
-    let best = std.f32.INFINITY
-    let from = k.a
-    for i in 0..PIECES {
-        let to = k.at((i + 1).to_f32() / PIECES.to_f32())
-        best = std.f32.min(best, segment_distance(p, from, to))
-        from = to
-    }
-    if best <= reach { .Some(best) } else { .None }
 }
 
 priv fn distance(a: clotho_core.Point, b: clotho_core.Point) -> f32 {

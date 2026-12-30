@@ -1,0 +1,42 @@
+/// Content of your program on an edge.
+namespace clotho
+
+/// Draws `body` in a box of `size`, in world units, in the middle of an edge. Give it the same `area`,
+/// `wrap` and look as [[canvas_with]], and call it in the body of the canvas, before the nodes. A press
+/// on it selects the edge, unless it hits a button or a field. While the user moves an end of the edge,
+/// its label does not show.
+@inline
+pub fn edge_label<M: std.Storable, N, E>(
+    f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, e: clotho_core.Edge<E>, move look: EdgeLook, size: clotho_core.Size,
+    wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Edge<E>, move Look| -> (),
+) {
+    // The line shows above the nodes then, and would cross the label.
+    if moving(f) == .Some(e.id) { return }
+    let .Some(p) = route(f, e, look) else { return }
+    let zoom = p.zoom
+    let m = along(measured(move p), 0.5)
+    let r = clotho_core.Rect { x: m.x - size.w * zoom * 0.5, y: m.y - size.h * zoom * 0.5, w: size.w * zoom, h: size.h * zoom }
+    let own = Through { node: .None, label: .Some(e.id), canvas: v.scope_id() }
+    // Its pane has to outlast the gesture, also outside of the canvas.
+    let held = if f.through is .Some(t) { t.label == .Some(e.id) } else { false }
+    let shows = r.x + r.w > 0.0 && r.y + r.h > 0.0 && r.x < area.w && r.y < area.h
+    if !shows && !held { return }
+    pane(f, mut v, "label-pane", e.id.to_u64(), area, r, own, wrap)
+    if shows {
+        let q = content_zoom(f)
+        let slot = v.open_row_at("label", e.id.to_u64(), hung(r.x + r.w, r.y + r.h))
+        let scaled = v.style(ui.Style { scale: zoom / q, anchor_x: 1.0, anchor_y: 1.0 })
+        let frame = v.open_stack("frame", ui.Box { style: scaled, w: .Fixed(size.w * q), h: .Fixed(size.h * q) })
+        body(mut v, e, move Look { selected: f.editor.is_edge_selected(e.id), zoom, q })
+        v.end(move frame)
+        v.end(move slot)
+    }
+    // A node above the label is no control for `ui` either, so a press on it would reach the label.
+    let covers = v.open_stack_at("label-covers", e.id.to_u64(), ui.Box { w: .Fill, h: .Fill })
+    for n in f.editor.nodes() {
+        let over = Through { node: .Some(n.id), label: .Some(e.id), canvas: own.canvas }
+        let at = f.node_rect(n)
+        if (shows && at.touches(r)) || f.through == .Some(over) { pane(f, mut v, "pane", n.id.to_u64(), area, at, over, wrap) }
+    }
+    v.end(move covers)
+}

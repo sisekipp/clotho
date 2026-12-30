@@ -60,7 +60,7 @@ priv fn edit_somehow(mut e: Editor<u64, u64>, mut d: Dice) {
     let a = e.nodes[d.roll(count)].id
     let b = e.nodes[d.roll(count)].id
     let edge = if e.edges.is_empty() { EdgeId { raw: 0 } } else { e.edges[d.roll(e.edges.len())].id }
-    let what = d.roll(16)
+    let what = d.roll(17)
     try {
         if what < 6 {
             let _ = e.connect(Port { node: a, handle: 1 + d.roll(3).to_u32() }, Port { node: b, handle: 1 + d.roll(3).to_u32() }, d.roll(99))?
@@ -71,6 +71,8 @@ priv fn edit_somehow(mut e: Editor<u64, u64>, mut d: Dice) {
         } else if what == 11 { e.set_edge_data(edge, d.roll(99))?
         } else if what == 12 { e.remove_node(a)?
         } else if what == 13 { e.remove_edge(edge)?
+        } else if what == 16 {
+            e.reconnect(edge, Port { node: a, handle: 1 + d.roll(3).to_u32() }, Port { node: b, handle: 1 + d.roll(3).to_u32() })?
         } else if what == 14 { e.toggle_node(a)?; e.toggle_edge(edge)?
         } else if d.roll(6) == 0 { let _ = e.remove_selected()
         } else if count < 40 {

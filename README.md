@@ -35,7 +35,7 @@ connection is being drawn:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/canvas/dark.png">
-  <img src="docs/canvas/light.png" alt="Five connected nodes next to a sidebar: two numbers flow into a sum, and the sum and a text flow into a node that shows the result. The node with the sum is selected, and a new red edge follows the pointer to a target." width="860">
+  <img src="docs/canvas/light.png" alt="Five connected nodes next to a sidebar: two numbers flow into a sum, and the sum and a text flow into a node that shows the result. The edges have arrowheads and show the number that flows through them, the one from the text is a string of beads. The node with the sum is selected, and a new red edge follows the pointer to a target." width="860">
 </picture>
 
 ## Your first editor
@@ -104,8 +104,52 @@ examples/flow/web/build.sh && npx serve target/web   # in the browser; needs LLV
 ```
 
 Drag nodes, or empty space to move the view. The wheel zooms. Drag from handle to handle to connect. Hold Shift and drag to select with
-a rectangle, and Cmd or Ctrl while clicking to select more. Delete, undo (Cmd/Ctrl+Z), redo (Cmd/Ctrl+Shift+Z), select all
+a rectangle, and Cmd or Ctrl while clicking to select more. Click an edge to select it, and drag its end to move it. Delete, undo (Cmd/Ctrl+Z), redo (Cmd/Ctrl+Shift+Z), select all
 (Cmd/Ctrl+A), copy, cut and paste (Cmd/Ctrl+C, X, V) and Escape do what you expect.
+
+### Edges
+
+An edge can look like what it means. `canvas_with` asks your program for the look of every edge while drawing, so it follows your data
+and your theme at once:
+
+```blood
+fn look_of(e: clotho_core.Edge<Wire>) -> clotho.EdgeLook {
+    if e.data.broken { return clotho.EdgeLook { shape: .Step, end: .Arrow, line: .Dashed, ink: .Some(ui.Theme.dark().accent) } }
+    clotho.EdgeLook { end: .Filled, flowing: e.data.busy }
+}
+```
+
+```blood
+clotho.canvas_with(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }, { e => look_of(e) }) { mut v =>
+    // Before the nodes, so that these lie on top.
+    for e in s.flow.editor.edges() {
+        clotho.edge_label(s.flow, mut v, area, e, look_of(e), .{ w: 60.0, h: 20.0 }, { m => Msg.Flow(m) }) { mut v, e, move look =>
+            let text = v.style(ui.Style { font: ui.Font.sized(look.px(11.0), ui.FACE_REGULAR) })
+            v.text_box("name", e.data.name, .Fill, .Fill, text)
+        }
+    }
+    // … the nodes, as before
+}
+```
+
+- **Shape:** `.Curve`, `.Straight`, `.Step` or `.Through { points }`, a path of your own through any points in world units.
+  `s.flow.edge_ends(e)` tells where the edge begins and ends, also in the middle of a drag.
+- **Arrowheads:** `.Arrow` or `.Filled` at `start` and `end`. They disappear when they get too small to make out.
+- **Line:** `.Solid`, `.Dashed` or `.Hidden`, with `ink` and `width`. `flowing` lets pulses run toward the target. That keeps the display
+  busy, and it does not stop for people who prefer reduced motion, because `ui` does not know about that setting here.
+- **Label:** whatever you can draw, also with buttons. A press beside them selects the edge.
+
+To draw the edge yourself, hide its line and paint along its path. Each painted edge needs a drawing surface of its own, so this is for
+some edges, not for hundreds:
+
+```blood
+clotho.edge_paint(s.flow, mut v, area, e, look_of(e)) { mut c, path, _time =>
+    for i in 0..10u32 { c.arc(path.at((i.to_f32() + 0.5) / 10.0), 3.0 * path.zoom, 0.0, 6.28, ui.canvas.StrokeStyle.plain(s.flow.colors.edge)) }
+}
+```
+
+To move an end of an edge, click the edge and drag its end to another handle. Your rule from `Flow.update` is asked as for a new edge. In
+your own code, it is `s.flow.editor.reconnect(id, from, to)?`, which keeps the edge with its id and data.
 
 ### Minimap, buttons and automatic layout
 
@@ -187,7 +231,7 @@ file dialogs on macOS and in the browser.
 | [**Extras**](openspec/changes/archive/2026-12-30-canvas-extras/proposal.md) | Minimap, controls, automatic layout | [Done](docs/canvas.md#minimap-buttons-and-layout) |
 | [**Saving**](openspec/changes/archive/2026-12-30-save-and-load/proposal.md) | Write a graph as JSON and load it again | [Done](#saving-and-loading) |
 | [**Copying and grid**](openspec/changes/archive/2026-12-30-copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | [Done](docs/canvas.md#copying-and-grid) |
-| [**Edges**](openspec/changes/edge-looks/proposal.md) | Shapes, arrowheads, labels, a look of its own, own drawing, reconnecting | Planned |
+| [**Edges**](openspec/changes/edge-looks/proposal.md) | Shapes, arrowheads, labels, a look of its own, own drawing, reconnecting | [Done](docs/canvas.md#edges) |
 | **Input** | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | Later |
 | **Nodes** | Resize with the mouse, size from the content, toolbar, lock or hide single nodes, bring to front | Later |
 | **Groups** | Nodes inside of nodes that move together | Later |

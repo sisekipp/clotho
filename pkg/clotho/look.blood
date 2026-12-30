@@ -1,0 +1,184 @@
+/// The look of edges, which your program chooses, and how it is drawn.
+namespace clotho
+
+pub enum EdgeShape {
+    Curve
+    Straight
+    /// Horizontal and vertical lines with rounded corners.
+    Step
+    /// Straight lines from the source over `points` to the target, in world units. Points close to each
+    /// other make any curve. [[Flow.edge_ends]] tells where the edge begins and ends.
+    Through { points: Vec<clotho_core.Point> }
+}
+
+/// The arrowhead at an end of an edge.
+@derive(Copy, Eq, Show)
+pub enum Tip {
+    None
+    /// Two lines.
+    Arrow
+    /// A triangle.
+    Filled
+}
+
+@derive(Copy, Eq, Show)
+pub enum EdgeLine {
+    Solid
+    Dashed
+    /// Draws no line, for an edge that you draw yourself with [[edge_paint]]. A click still selects it.
+    Hidden
+}
+
+/// How an edge looks. `clotho.EdgeLook {}` is a plain curve.
+pub struct EdgeLook {
+    pub shape: EdgeShape = .Curve
+    /// At the source.
+    pub start: Tip = .None
+    /// At the target.
+    pub end: Tip = .None
+    /// The color, or `None` for that of [[Colors]]. A selected edge always has the color of the selection.
+    pub ink: Option<ui.Color> = .None
+    /// In world units.
+    pub width: f32 = 2.0
+    pub line: EdgeLine = .Solid
+    /// Lets pulses run toward the target. Your program does not draw again for that, but the display
+    /// stays busy. They also move if the system asks for reduced motion.
+    pub flowing: bool = false
+}
+
+/// Something to draw in a [[sheets]].
+@derive(Copy)
+priv struct Mark { piece: Piece, st: ui.canvas.StrokeStyle }
+
+/// A drawing surface of `ui` holds this many strokes, and silently leaves out the rest.
+priv const STROKES_PER_SHEET: u64 = 256
+
+/// The most strokes that `ui` needs for a piece.
+priv fn cost(p: Piece) -> u64 { if p is .Bend { .. } { 16 } else { 1 } }
+
+/// Adds what is to be drawn for an edge. `possible` is false while the user moves its end to where it
+/// cannot go.
+priv fn add_marks(mut marks: Vec<Mark>, p: EdgePath, l: EdgeLook, colors: Colors, possible: bool) {
+    let ink = if p.selected && possible { colors.selected } else { l.ink ?? colors.edge }
+    let width = std.f32.max(1.0, l.width * p.zoom) + (if p.selected { 1.0f32 } else { 0.0f32 })
+    let plain = stroke(ink, width)
+    let line = plain
+    // Without this, the lines of an own path would not meet at its corners.
+    if l.shape is .Through { .. } { line.caps = ui.CAP_ROUND }
+    if l.line == .Dashed || !possible {
+        line.dash_period = std.f32.max(10.0 * p.zoom, width * 3.0)
+        line.dash_duty = 0.5
+        line.caps = ui.CAP_DASH
+    }
+    if l.line != .Hidden { for x in p.pieces { marks.push(Mark { piece: x, st: line }) } }
+    if l.flowing && possible {
+        let pulse = ui.canvas.StrokeStyle { width: width * 2.0, s1: 0.35, caps: ui.CAP_ROUND, drift: .Slide { period_ns: 1000000000 }, ..plain }
+        for x in p.pieces { marks.push(Mark { piece: x, st: pulse }) }
+    }
+    for h in p.heads { add_head(mut marks, h, plain) }
+}
+
+priv fn add_head(mut marks: Vec<Mark>, h: Head, plain: ui.canvas.StrokeStyle) {
+    let base = plus(h.tip, h.back, h.size)
+    let across = clotho_core.Point { x: 0.0 - h.back.y, y: h.back.x }
+    let (a, b) = (plus(base, across, h.size * 0.5), plus(base, across, h.size * -0.5))
+    let st = ui.canvas.StrokeStyle { caps: ui.CAP_ROUND, ..plain }
+    if h.kind == .Arrow {
+        marks.push(Mark { piece: .Line { a, b: h.tip }, st })
+        marks.push(Mark { piece: .Line { a: h.tip, b }, st })
+        return
+    }
+    // `ui` fills no triangles. Its three sides, moved inward by half of the radius of its inner circle and
+    // as thick as that radius, cover it.
+    let mid = plus(h.tip, h.back, h.size * 0.691)
+    let (x, y, z) = (mix(h.tip, mid, 0.5), mix(a, mid, 0.5), mix(b, mid, 0.5))
+    st.width = h.size * 0.309
+    marks.push(Mark { piece: .Line { a: x, b: y }, st })
+    marks.push(Mark { piece: .Line { a: y, b: z }, st })
+    marks.push(Mark { piece: .Line { a: z, b: x }, st })
+}
+
+/// Draws the marks in order, on as many surfaces as they need.
+priv fn sheets<M>(mut v: ui.View<M>, key: str, area: clotho_core.Size, marks: [Mark]) {
+    let first: u64 = 0
+    let sheet: u64 = 0
+    while first < marks.len() {
+        let last = first
+        let used: u64 = 0
+        while last < marks.len() && used + cost(marks[last].piece) <= STROKES_PER_SHEET {
+            used += cost(marks[last].piece)
+            last += 1
+        }
+        let (from, to) = (first, last)
+        v.stack_at(key, sheet, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.canvas_static("sheet", ui.Size { w: area.w, h: area.h }) { mut c =>
+                for i in from..to {
+                    let st = marks[i].st
+                    match marks[i].piece {
+                        .Line { a, b } => c.line(pt(a), pt(b), st)
+                        .Corner { a, b, c: d } => c.quad_bezier(pt(a), pt(b), pt(d), st)
+                        .Bend { k } => c.cubic_bezier(pt(k.a), pt(k.b), pt(k.c), pt(k.d), st)
+                    }
+                }
+            }
+        }
+        first = last
+        sheet += 1
+    }
+}
+
+/// All visible edges, below the nodes. Selected ones come last, on top of the others.
+@inline
+priv fn edges<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, look: |clotho_core.Edge<E>| -> EdgeLook) {
+    let seen = clotho_core.Rect { x: 0.0, y: 0.0, w: area.w, h: area.h }
+    let marks = Vec.new<Mark>()
+    let on_top = Vec.new<Mark>()
+    for e in f.editor.edges() {
+        // Shows above the nodes while the user moves its end, see [[overlay]].
+        if moving(f) == .Some(e.id) { continue }
+        let l = look(e)
+        let .Some(p) = route(f, e, l) else { continue }
+        if !path_near(p, seen, HEAD * p.zoom + l.width * p.zoom) { continue }
+        if p.selected { add_marks(mut on_top, p, l, f.colors, true) } else { add_marks(mut marks, p, l, f.colors, true) }
+    }
+    for m in on_top { marks.push(m) }
+    sheets(mut v, "edges", area, marks)
+}
+
+/// The nearest edge within reach of `at`.
+@inline
+priv fn edge_at<N, E>(f: Flow<N, E>, at: clotho_core.Point, look: |clotho_core.Edge<E>| -> EdgeLook) -> Option<clotho_core.EdgeId> {
+    let found: Option<clotho_core.EdgeId> = .None
+    let least = EDGE_REACH
+    for e in f.editor.edges() {
+        let l = look(e)
+        let .Some(p) = route(f, e, l) else { continue }
+        // A wide edge can be clicked over its whole width.
+        let more = std.f32.max(0.0, l.width * p.zoom * 0.5 - EDGE_REACH)
+        if path_distance(p, at, least + more) is .Some(d) { found = .Some(e.id); least = std.f32.max(0.0, d - more) }
+    }
+    found
+}
+
+/// Where the edge begins and ends in world units, also while the user drags one of its nodes or moves
+/// its end. For [[EdgeShape.Through]]. `None` if the edge is not in the graph.
+pub fn Flow.edge_ends<N, E>(f: Flow<N, E>, e: clotho_core.Edge<E>) -> Option<(clotho_core.Point, clotho_core.Point)> {
+    let .Some((a, b)) = ends(f, e) else { return .None }
+    .Some((f.editor.viewport.to_world(a.at), f.editor.viewport.to_world(b.at)))
+}
+
+/// Draws along an edge with everything that the drawing surface of `ui` offers, in view points. Call it
+/// in the body of the canvas, before the nodes, with the same look as in [[canvas_with]]. Each call
+/// needs a surface of its own, so use it for some edges, not for hundreds.
+@inline
+pub fn edge_paint<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, e: clotho_core.Edge<E>, move look: EdgeLook, paint: |mut ui.canvas.Ctx, EdgePath, ui.Time| -> ()) {
+    let .Some(p) = route(f, e, look) else { return }
+    if !path_near(p, .{ x: 0.0, y: 0.0, w: area.w, h: area.h }, PAINT_MARGIN) { return }
+    let p = measured(move p)
+    v.stack_at("paint", e.id.to_u64(), ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.canvas("sheet", ui.Size { w: area.w, h: area.h }) { mut c, time => paint(mut c, p, time) }
+    }
+}
+
+/// How far beside an edge its own drawing may reach, in view points, before it is cut at the border.
+priv const PAINT_MARGIN: f32 = 100.0

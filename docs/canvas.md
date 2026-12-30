@@ -101,6 +101,29 @@ The first version, `a8256f6`, was slower: with the grid, the frame in the minima
 
 Tested: the scenarios for [copying](../pkg/clotho_core/copy_tests.blood) in the core, 10,000 random edits that now also paste, and copying, cutting, pasting, the grid and snapping on the [canvas](../pkg/clotho/canvas_tests.blood). The replay copies, cuts, pastes and snaps, and both builds end in the same state. In Chromium on Linux with real input events, the shortcuts work, and copying in a text field copies only the text.
 
+## Edges
+
+Added with the change [edge-looks](../openspec/changes/edge-looks/proposal.md).
+
+Tested: choosing looks, shapes, arrowheads, pulses, own paths and drawings, labels, clicking and moving the ends of edges on the [canvas](../pkg/clotho/edge_tests.blood), and [moving edges](../pkg/clotho_core/reconnect_tests.blood) in the core, also within 10,000 random edits. Steps were checked for all 16 pairs of sides, each with 5 positions of the target. The replay clicks a label and moves an edge, and both builds end in the same state. In Chromium on Linux with real input events, clicking a label, removing the edge with its button, moving an end, Escape and undo work.
+
+Cost of a frame of the test graph in WebAssembly under Node on Linux, without drawing, median in milliseconds. In this overview the arrowheads are smaller than 4 points and left out. The last column forces all 600 to be drawn, with that limit taken out:
+
+| Pan, whole graph visible | Before (`d3e8293`) | Now | All 600 arrowheads |
+|---|---|---|---|
+| Program | 6.1 | 6.5 | 6.9 |
+| Drawing layers (`bands.js`) | 3.5 | 3.7 | 5.1 |
+| Strokes | 3,504 | 3,504 | 5,304 |
+
+Not measured yet: the frame rate on the Mac, in Chrome and on the desktop.
+
+Worth knowing:
+
+- A step does not avoid nodes. It only turns so that it leaves and arrives straight.
+- Pulses run once along every piece of an edge. A curve has up to 16 pieces, a step up to 9, so they look a little different.
+- While the user moves an end of an edge, its label is hidden, because the line then shows above the nodes.
+- A press on a label where a node lies above it goes to the node. For this, draw the labels before the nodes.
+
 ## What was tested
 
 | What | How |

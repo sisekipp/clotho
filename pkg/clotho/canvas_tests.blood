@@ -24,6 +24,10 @@ struct App {
     b: Flow<Body, u32>
     /// Every node the button was pressed in.
     pressed: Vec<clotho_core.NodeId>
+    /// Every edge whose label had its button pressed.
+    cut: Vec<clotho_core.EdgeId>
+    /// The own path that edges with [[THROUGH]] take, in world units.
+    way: Vec<clotho_core.Point>
     side: u32
     /// What the inputs changed, without the ones that changed nothing.
     changes: Vec<Change>
@@ -38,6 +42,8 @@ enum AppMsg {
     B(Msg)
     Side
     Press { id: clotho_core.NodeId }
+    /// The button in the label of an edge.
+    Cut { id: clotho_core.EdgeId }
     Rename { id: clotho_core.NodeId, to: str }
 }
 
@@ -56,7 +62,8 @@ fn body(mut v: ui.View<AppMsg>, n: clotho_core.Node<Body>, look: Look) {
 fn draw(s: App, mut v: ui.View<AppMsg>) {
     v.row("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.button_box("side", "Side", .Fixed(SIDE), .Fill, ui.StyleId.none(), AppMsg.Side)
-        canvas(s.a, mut v, "a", AREA, { m => AppMsg.A(m) }) { mut v =>
+        canvas_with(s.a, mut v, "a", AREA, { m => AppMsg.A(m) }, { e => edge_look(s, e) }) { mut v =>
+            for e in s.a.editor.edges() { edge_extras(s, mut v, e) }
             for n in s.a.editor.nodes() { node(s.a, mut v, AREA, n, { m => AppMsg.A(m) }) { mut v, n, move look => body(mut v, n, look) } }
             if s.parts {
                 minimap(s.a, mut v, AREA, .BottomRight, { m => AppMsg.A(m) })
@@ -81,6 +88,7 @@ fn on(mut s: App, move m: AppMsg, move cmds: ui.Cmds<AppMsg>) -> ui.Cmds<AppMsg>
         .B(m) => { let _ = s.b.update(m, mut cmds, { m => AppMsg.B(m) }) { _a, _x, _b, _y => .Some(0u32) } }
         .Side => s.side += 1
         .Press { id } => s.pressed.push(id)
+        .Cut { id } => s.cut.push(id)
         .Rename { id, to } => s.a.editor.set_node_data(id, Body.Field { text: move to }) catch { _ => {} }
     }
     cmds
@@ -93,7 +101,7 @@ fn Rig.new() -> Rig {
     let theme = ui.Theme.dark()
     let w = ui.Scene.open<AppMsg>(4096, 1200.0, 600.0)
     w.prefer(.Instant)
-    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], side: 0, changes: [], closed: .None, parts: false }
+    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], cut: [], way: [], side: 0, changes: [], closed: .None, parts: false }
     Rig { s: move s, w: move w, sh: ui.Window.headless(.Dark) }
 }
 
@@ -296,7 +304,8 @@ test "handles sit where the graph says and edges begin there" {
     let id = r.s.a.editor.connect(.{ node: a, handle: 3 }, .{ node: b, handle: 4 }, 0u32)?
     r.frame()
     let .Some(e) = r.s.a.editor.edge(id) else { assert false; return }
-    let .Some(k) = edge_curve(r.s.a, e) else { assert false; return }
+    let .Some(p) = route(r.s.a, e, EdgeLook {}) else { assert false; return }
+    let .Bend { k } = p.pieces[0] else { assert false; return }
     assert k.a == .{ x: 150.0, y: 160.0 } && k.d == .{ x: 200.0, y: 300.0 }
     // Leaves downward and arrives from above.
     assert k.b.x == k.a.x && k.b.y > k.a.y && k.c.x == k.d.x && k.c.y < k.d.y
@@ -320,7 +329,9 @@ test "all 600 edges are drawn at every zoom" {
 
 // Hits and selection
 
-fn hit_at(r: Rig, zoom: f32, x: f32, y: f32) -> Hit { hit(r.s.a, .{ x: 10.0 + x * zoom, y: 10.0 + y * zoom }) }
+fn hit_at(r: Rig, zoom: f32, x: f32, y: f32) -> Hit { hit_plain(r, 10.0 + x * zoom, 10.0 + y * zoom) }
+
+fn hit_plain(r: Rig, x: f32, y: f32) -> Hit { hit(r.s.a, .{ x, y }, edge_at(r.s.a, .{ x, y }, { _e => EdgeLook {} })) }
 
 test "handle, node, edge and empty space are told apart at every zoom" {
     for zoom in [0.3f32, 1.0, 2.5] {
@@ -334,8 +345,8 @@ test "handle, node, edge and empty space are told apart at every zoom" {
         assert hit_at(r, zoom, 50.0, 30.0) == .Node { id: a }
         assert hit_at(r, zoom, 150.0, 30.0) == .Edge { id: e }
         // Six view points away still counts, seven do not.
-        assert hit(r.s.a, .{ x: 10.0 + 150.0 * zoom, y: 10.0 + 30.0 * zoom + 5.9 }) == .Edge { id: e }
-        assert hit(r.s.a, .{ x: 10.0 + 150.0 * zoom, y: 10.0 + 30.0 * zoom + 7.0 }) == .Nothing
+        assert hit_plain(r, 10.0 + 150.0 * zoom, 10.0 + 30.0 * zoom + 5.9) == .Edge { id: e }
+        assert hit_plain(r, 10.0 + 150.0 * zoom, 10.0 + 30.0 * zoom + 7.0) == .Nothing
     }
 }
 

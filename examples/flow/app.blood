@@ -21,6 +21,8 @@ pub enum Msg {
     Add { k: Kind }
     Rename { id: clotho_core.NodeId, to: str }
     Double { id: clotho_core.NodeId }
+    /// Removes an edge.
+    Cut { id: clotho_core.EdgeId }
     Undo
     Redo
     /// Tidies up the graph and shows all of it.
@@ -78,7 +80,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let page = v.style(ui.Style { bg: .Some(t.surface), color: .Some(t.text) })
     v.row("root", ui.Box { style: page, w: .Fill, h: .Fill }) { mut v =>
         sidebar(s, mut v, area)
-        clotho.canvas(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }) { mut v =>
+        clotho.canvas_with(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }, { e => edge_look(s, e) }) { mut v =>
+            // Before the nodes, so that these lie on top.
+            for e in s.flow.editor.edges() { on_edge(s, mut v, area, e) }
             for n in s.flow.editor.nodes() {
                 clotho.node(s.flow, mut v, area, n, { m => Msg.Flow(m) }) { mut v, n, move look => content(s, mut v, n, look) }
             }
@@ -87,6 +91,46 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         }
     }
 }
+
+/// Numbers run in curves, texts in steps. A selected edge pulses.
+priv fn edge_look(s: State, e: clotho_core.Edge<Plain>) -> clotho.EdgeLook {
+    let flowing = s.flow.editor.is_edge_selected(e.id)
+    if e.to.handle == TEXT {
+        return clotho.EdgeLook { shape: .Step, end: .Arrow, ink: .Some(TEXT_INK), line: .Hidden, flowing }
+    }
+    clotho.EdgeLook { end: .Filled, flowing }
+}
+
+/// The number that flows along an edge, or a string of beads for a text.
+priv fn on_edge(s: State, mut v: ui.View<Msg>, area: clotho_core.Size, e: clotho_core.Edge<Plain>) {
+    let t = theme(s)
+    if e.to.handle == TEXT {
+        let ink = if s.flow.editor.is_edge_selected(e.id) { s.flow.colors.selected } else { TEXT_INK }
+        clotho.edge_paint(s.flow, mut v, area, e, edge_look(s, e)) { mut c, path, _time =>
+            for i in 0..BEADS {
+                c.arc(path.at((i + 1).to_f32() / (BEADS + 2).to_f32()), 2.0 * path.zoom, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.5 * path.zoom, ..ui.canvas.StrokeStyle.plain(ink) })
+            }
+        }
+        return
+    }
+    let number = s.results.get(e.from.node) ?? 0
+    if number == 0 || s.flow.editor.viewport.zoom() < 0.3 { return }
+    let id = e.id
+    let selected = s.flow.editor.is_edge_selected(id)
+    let size = clotho_core.Size { w: if selected { 64.0 } else { 40.0 }, h: 20.0 }
+    clotho.edge_label(s.flow, mut v, area, e, edge_look(s, e), size, { m => Msg.Flow(m) }) { mut v, _e, move look =>
+        let paper = v.style(ui.Style { bg: .Some(t.surface), border: .Some(t.border), border_w: look.px(1.0), radius: look.px(10.0) })
+        let text = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(look.px(11.0), ui.FACE_REGULAR), text_align: .Some(.Center), text_trim: .Cap })
+        v.row("paper", ui.Box { style: paper, w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(look.px(4.0), 0.0) }) { mut v =>
+            v.text_box("number", "$number", .Fill, .Hug, text)
+            let cross = v.style(ui.Style { pad: ui.Insets.all(0.0), bg: .Some(t.surface), hover_bg: .Some(t.border), radius: look.px(8.0), color: .Some(t.text), font: ui.Font.sized(look.px(11.0), ui.FACE_REGULAR), text_align: .Some(.Center), text_trim: .Cap })
+            if selected { v.button_box("cut", "×", .Fixed(look.px(16.0)), .Fixed(look.px(16.0)), cross, Msg.Cut { id }) }
+        }
+    }
+}
+
+priv const BEADS: u32 = 24
+priv const TEXT_INK: ui.Color = ui.Color.from_rgb(0x2a9d8fu32, 1.0)
 
 priv fn sidebar(s: State, mut v: ui.View<Msg>, area: clotho_core.Size) {
     let t = theme(s)
@@ -175,6 +219,7 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             let twice = (s.results.get(id) ?? 0).wrapping_mul(2)
             rename(mut s, id, "$twice")
         }
+        .Cut { id } => { if !s.flow.view_only { s.flow.editor.remove_edge(id) catch { _gone => {} } } }
         .Undo => { let _ = s.flow.editor.undo() }
         .Redo => { let _ = s.flow.editor.redo() }
         .Arrange { area } => {
