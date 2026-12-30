@@ -2,7 +2,7 @@ namespace flow_example
 
 /// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
 /// Update both when the example or the gestures change.
-pub const REPLAY_DIGEST: u64 = 17361660956008861985
+pub const REPLAY_DIGEST: u64 = 16022830573556645462
 
 /// Where the two buttons are.
 priv const SAVE_Y: f32 = 436.0
@@ -38,6 +38,12 @@ test "the replay ends in the state the browser build must reach" {
     assert r.s.flow.editor.edges().len() == 5
     r.drag(0, 458.0, 117.0, 883.0, 201.0)
     assert r.s.flow.editor.edges().len() == 5
+    // Click the number on the edge from the second number and drag the end of this edge from "Sum" to "Show".
+    r.drag(0, 463.0, 270.0, 463.0, 270.0)
+    assert r.s.flow.editor.selected_edges().len() == 1
+    r.drag(0, 508.0, 243.0, 806.0, 233.0)
+    let moved = r.s.flow.editor.edges()[1]
+    assert moved.to == .{ node: r.s.flow.editor.nodes()[4].id, handle: NUMBER } && r.s.flow.editor.edges().len() == 5
     // Zoom, pan, select both numbers with a rectangle, move them, delete, undo.
     r.event(ui.engine.EV_MOVE, 0, 600.0, 400.0)
     r.event(ui.engine.EV_SCROLL, 0, 0.0, -60.0)

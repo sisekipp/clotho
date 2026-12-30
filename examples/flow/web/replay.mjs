@@ -2,7 +2,7 @@
 // Run after build.sh: node examples/flow/web/replay.mjs [target/web/surface.wasm]
 import { readFile } from 'node:fs/promises'
 
-const EXPECTED = 17361660956008861985n // REPLAY_DIGEST in replay_tests.blood
+const EXPECTED = 16022830573556645462n // REPLAY_DIGEST in replay_tests.blood
 const RESIZE = 2, MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7
 const CMD = 1, SHIFT = 2
 
@@ -19,6 +19,8 @@ point(RESIZE, 0, 1280, 800)
 drag(0, 300, 132, 337, 95)
 drag(0, 458, 117, 806, 233)
 drag(0, 458, 117, 883, 201)
+drag(0, 463, 270, 463, 270)
+drag(0, 508, 243, 806, 233)
 point(MOVE, 0, 600, 400)
 point(SCROLL, 0, 0, -60)
 drag(0, 700, 600, 740, 560)

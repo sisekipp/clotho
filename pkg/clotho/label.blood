@@ -3,12 +3,15 @@ namespace clotho
 
 /// Draws `body` in a box of `size`, in world units, in the middle of an edge. Give it the same `area`,
 /// `wrap` and look as [[canvas_with]], and call it in the body of the canvas, before the nodes. A press
-/// on it selects the edge, unless it hits a button or a field.
+/// on it selects the edge, unless it hits a button or a field. While the user moves an end of the edge,
+/// its label does not show.
 @inline
 pub fn edge_label<M: std.Storable, N, E>(
     f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, e: clotho_core.Edge<E>, move look: EdgeLook, size: clotho_core.Size,
     wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Edge<E>, move Look| -> (),
 ) {
+    // The line shows above the nodes then, and would cross the label.
+    if moving(f) == .Some(e.id) { return }
     let .Some(p) = route(f, e, look) else { return }
     let zoom = p.zoom
     let m = along(measured(move p), 0.5)

@@ -71,7 +71,7 @@ priv fn add_marks(mut marks: Vec<Mark>, p: EdgePath, l: EdgeLook, colors: Colors
         line.caps = ui.CAP_DASH
     }
     if l.line != .Hidden { for x in p.pieces { marks.push(Mark { piece: x, st: line }) } }
-    if l.flowing {
+    if l.flowing && possible {
         let pulse = ui.canvas.StrokeStyle { width: width * 2.0, s1: 0.35, caps: ui.CAP_ROUND, drift: .Slide { period_ns: 1000000000 }, ..plain }
         for x in p.pieces { marks.push(Mark { piece: x, st: pulse }) }
     }
