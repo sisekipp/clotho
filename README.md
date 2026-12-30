@@ -107,6 +107,21 @@ Drag nodes, or empty space to move the view. The wheel zooms. Drag from handle t
 a rectangle, and Cmd or Ctrl while clicking to select more. Delete, undo (Cmd/Ctrl+Z), redo (Cmd/Ctrl+Shift+Z), select all
 (Cmd/Ctrl+A) and Escape do what you expect.
 
+### Minimap, buttons and automatic layout
+
+In a large graph, add an overview and buttons for zooming, fitting and locking. They go into the body of the canvas, after the nodes:
+
+```blood
+clotho.minimap(s.flow, mut v, area, .BottomRight, { m => Msg.Flow(m) })
+clotho.controls(s.flow, mut v, area, .BottomLeft, { m => Msg.Flow(m) })
+```
+
+And if your program creates the graph, it does not have to work out the positions. This arranges it along its edges, as one step for undo:
+
+```blood
+let _ = s.flow.editor.arrange(clotho_core.Layout { direction: .Right, gap: 40.0, layer_gap: 80.0 })
+```
+
 ## What it is
 
 - **One editor, web and desktop.** The same Blood code runs in a native window and in the browser. A test plays the same input into
@@ -123,7 +138,7 @@ a rectangle, and Cmd or Ctrl while clicking to select more. Delete, undo (Cmd/Ct
 | [**Feasibility**](openspec/changes/archive/2026-12-30-canvas-feasibility/proposal.md) | 500 nodes to drag, zoom and connect, on the desktop and in the browser | [Prototype measured](docs/feasibility.md) |
 | [**Core**](openspec/changes/archive/2026-12-29-core-without-ui/proposal.md) | Graph, viewport, selection, undo | [Done](pkg/clotho_core) |
 | [**Canvas**](openspec/changes/archive/2026-12-30-canvas/proposal.md) | Custom nodes, handles, edges, pan and zoom | [Done](docs/canvas.md) |
-| [**Extras**](openspec/changes/canvas-extras/proposal.md) | Minimap, controls, automatic layout | Planned |
+| [**Extras**](openspec/changes/canvas-extras/proposal.md) | Minimap, controls, automatic layout | [Works, in review](docs/canvas.md#minimap-buttons-and-layout) |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
 prototype has to show that 500 nodes stay smooth, before there is an API to regret.
