@@ -67,6 +67,23 @@ Arranging 500 nodes and 600 edges takes 8.0–8.7 ms; the goal was 100 ms. The g
 
 Tested: 8 more tests for the minimap and the buttons, and 10 for the [layout](../pkg/clotho_core/layout_tests.blood), one of them with 200 random graphs. The replay now also arranges the graph, drags in the minimap and presses a button; both builds still end in the same state. In a browser, fields below the minimap neither show through nor react.
 
+## Saving and loading
+
+Measured on the same Mac mini with commit `b29fced`; the change behind it is [save-and-load](../openspec/changes/save-and-load/proposal.md).
+
+| What | Time | Goal |
+|---|---|---|
+| Load 10,000 nodes and 12,000 edges into the core, slowest of 50 rounds, three runs | 1.3–1.4 ms | 100 ms |
+| Copy the same graph into a document, slowest of 50 rounds, three runs | 0.16–0.19 ms | |
+| Open a file with 500 nodes and 600 edges in Chrome, including reading the text, first of 50 rounds, two runs | 7.9–8.1 ms | 16.7 ms |
+| The same, mean | 1.5 ms | |
+
+That file has 175 KB. The times in Chrome do not include drawing the next frame. `examples/core/cli bench` and `?bench` in the browser repeat them.
+
+Tested: the scenarios of the [spec](../openspec/changes/save-and-load/specs/saved-graph/spec.md) in the [core](../pkg/clotho_core/document_tests.blood), one of them against the fixed text of format 1; up to 200 random graphs with a [damaged value](../pkg/clotho_core/random_tests.blood) each; loading during a drag; [saving, opening and canceling](../examples/flow/desktop/files_tests.blood) on the desktop with fake dialogs; and download and file picker in Chromium on Linux. The native build read and wrote a file from the browser without changing a byte.
+
+Not tested yet: the real file dialogs on the Mac.
+
 ## What was tested
 
 | What | How |
@@ -83,6 +100,7 @@ Not tested yet: a trackpad pinch by hand, the shortcuts with Cmd in Chrome on a 
 |---|---|
 | A button or field below another node still reacts, because `ui` does not count a plain box as a cover | A node on top of another one gets an invisible pane of the canvas underneath |
 | The browser adapter drops modifier keys, Delete, Backspace and shortcuts | [`app.js`](../examples/flow/web/app.js) adds them in front of the unchanged adapter |
+| In the browser, a text stays on one line, and a change of the state without an input is not drawn | The example breaks the notice in its sidebar itself, and `app.js` sends a resize after opening a file |
 | The browser adapter draws twice per wheel event | `app.js` hands all wheel events of a frame on as one movement |
 | Text fields in the browser are HTML inputs with one font size and color, and lie on top of everything | `app.js` lets them follow the zoom and the theme, and cuts away what other nodes cover. The proportions are those of the example, so another program has to adapt them |
 | The browser adapter copies the whole picture once per drawing layer, and `ui` creates far too many layers when many labels are visible, because it remembers only 16 boxes per layer | [`bands.js`](../examples/flow/web/bands.js) moves everything to the lowest layer that keeps the picture: 53 layers became 1 in the test graph, and 16 screenshots with and without it are identical |
