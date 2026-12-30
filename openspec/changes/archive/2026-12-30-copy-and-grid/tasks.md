@@ -15,7 +15,7 @@
 
 - [x] 3.1 Draw dots and lines; done when the tests for "Show a grid" and "Readable at every zoom level" pass and there are screenshots in light and dark
 - [x] 3.2 Snap while dragging; done when the tests for "Snap while dragging" pass
-- [ ] 3.3 Measure with 500 nodes on the reference device; done when 95 percent of the frames in Chrome and on the desktop take at most 16.7 ms and the values are in `docs/canvas.md`
+- [x] 3.3 Measure with 500 nodes on the reference device; done when 95 percent of the frames in Chrome and on the desktop take at most 16.7 ms and the values are in `docs/canvas.md`
 
 ## 4. Completion
 
