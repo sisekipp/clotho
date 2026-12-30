@@ -1,4 +1,4 @@
-// Waits, pans, zooms and drags a node for ten seconds each, one input per animation frame.
+// Opens a file, then waits, pans, zooms and drags a node for ten seconds each, one input per animation frame.
 // "work" is the time Blood, layout, encoding and canvas labels take on the main thread. Zooming happens in
 // the next frame, so its work shows up only in the gap.
 // "gap" is the time between two animation frames. GPU time shows up only in the gap.
@@ -32,7 +32,7 @@ async function measure(name, step) {
   return r
 }
 
-export async function run(surface) {
+export async function run(surface, reopen) {
   const out = document.getElementById('bench')
   out.hidden = false
   out.textContent = 'Measuring…'
@@ -40,6 +40,10 @@ export async function run(surface) {
   for (let i = 0; i < 30; i++) await frame()
   const cx = 168 + (innerWidth - 168) / 2, cy = innerHeight - 20
   const results = []
+
+  // Opening a file of 500 nodes and 600 edges, without drawing it.
+  const { bytes, times } = reopen(50)
+  const file = { bytes, openFirst: times[0], openWorst: Math.max(...times), openMean: mean(times) }
 
   // A control: frames missed here are not Clotho's doing.
   results.push(await measure('idle', () => {}))
@@ -68,7 +72,7 @@ export async function run(surface) {
   results.push(await measure('drag', i => pointer(surface, 'pointermove', nx + 200 + 150 * Math.sin(i / 20), ny + 200)))
   pointer(surface, 'pointerup', nx, ny)
 
-  const report = { agent: navigator.userAgent, size: [innerWidth, innerHeight], dpr: devicePixelRatio, gpu: 'gpu' in navigator, results }
+  const report = { agent: navigator.userAgent, size: [innerWidth, innerHeight], dpr: devicePixelRatio, gpu: 'gpu' in navigator, file, results }
   window.benchReport = report
   if (new URLSearchParams(location.search).has('report')) await fetch('/report', { method: 'POST', body: JSON.stringify(report) })
   out.textContent = JSON.stringify(report, null, 1)
