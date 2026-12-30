@@ -15,9 +15,9 @@
 ## 3. Example
 
 - [x] 3.1 "Save" and "Open" in the sidebar with a message for errors, shared by both versions; done when a test saves, changes and opens the graph through these messages
-- [ ] 3.2 File dialogs on the desktop; done when a file was saved and opened again on the Mac, a cancelled dialog changes nothing, and dragging works afterwards
+- [x] 3.2 File dialogs on the desktop; done when a file was saved and opened again on the Mac, a cancelled dialog changes nothing, and dragging works afterwards
 - [x] 3.3 Download and file picker in the browser; done when a browser script saves and opens a file, and 500 nodes and 600 edges open in at most 16.7 ms in Chrome on the reference device
-- [ ] 3.4 Exchange files; done when a file from the browser opens on the desktop and the other way round
+- [x] 3.4 Exchange files; done when a file from the browser opens on the desktop and the other way round
 
 ## 4. Completion
 

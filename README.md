@@ -161,7 +161,8 @@ file dialogs on macOS and in the browser.
 | [**Core**](openspec/changes/archive/2026-12-29-core-without-ui/proposal.md) | Graph, viewport, selection, undo | [Done](pkg/clotho_core) |
 | [**Canvas**](openspec/changes/archive/2026-12-30-canvas/proposal.md) | Custom nodes, handles, edges, pan and zoom | [Done](docs/canvas.md) |
 | [**Extras**](openspec/changes/archive/2026-12-30-canvas-extras/proposal.md) | Minimap, controls, automatic layout | [Done](docs/canvas.md#minimap-buttons-and-layout) |
-| [**Saving**](openspec/changes/save-and-load/proposal.md) | Write a graph as JSON and load it again | [Done](#saving-and-loading) |
+| [**Saving**](openspec/changes/archive/2026-12-30-save-and-load/proposal.md) | Write a graph as JSON and load it again | [Done](#saving-and-loading) |
+| [**Copying and grid**](openspec/changes/copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | Planned |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
 prototype has to show that 500 nodes stay smooth, before there is an API to regret.
