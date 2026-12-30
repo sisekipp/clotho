@@ -2,64 +2,64 @@
 
 ## Purpose
 
-Beschreibt, was eine Anwendung beisteuert und erfährt, wenn sie den Canvas einbindet, damit sie eigene Knoten, Regeln und Oberflächen verwenden kann.
+Describes what an application contributes and learns when it embeds the canvas, so that it can use its own nodes, rules and interfaces.
 
 ## ADDED Requirements
 
-### Requirement: Eigener Knoteninhalt
-Clotho SHALL den Inhalt jedes Knotens von der Anwendung zeichnen lassen und ihr dafür die Daten des Knotens, die Zoomstufe und den Auswahlzustand geben.
+### Requirement: Custom node content
+Clotho SHALL let the application draw the content of every node and give it the node's data, the zoom level and whether the node is selected.
 
-#### Scenario: Verschiedene Knotenarten
-- **WHEN** eine Anwendung je nach Daten des Knotens ein Textfeld oder einen Knopf zeichnet
-- **THEN** erscheinen beide Arten nebeneinander und funktionieren
+#### Scenario: Different kinds of nodes
+- **WHEN** an application draws a text field or a button depending on the node's data
+- **THEN** both kinds appear side by side and work
 
-#### Scenario: Inhalt bei anderer Zoomstufe
-- **WHEN** die Anwendung ihre Maße mit der mitgegebenen Umrechnung angibt und die Zoomstufe 2 ist
-- **THEN** ist der Inhalt doppelt so groß und die Schrift scharf
+#### Scenario: Content at another zoom level
+- **WHEN** the application gives its measurements through the conversion it is handed and the zoom level is 2
+- **THEN** the content is twice as large and the text is sharp
 
-### Requirement: Eigene Nachrichten
-Clotho SHALL der Anwendung erlauben, aus dem Inhalt eines Knotens ihre eigenen Nachrichten zu senden, unabhängig von den Nachrichten des Canvas.
+### Requirement: Custom messages
+Clotho SHALL let the application send its own messages from the content of a node, independent of the canvas's messages.
 
-#### Scenario: Knopf meldet den Knoten
-- **WHEN** der Benutzer den Knopf in Knoten A drückt
-- **THEN** erhält die Anwendung ihre eigene Nachricht mit der Kennung von A
+#### Scenario: A button reports its node
+- **WHEN** the user presses the button in node A
+- **THEN** the application receives its own message with the id of A
 
-### Requirement: Einbettung in ein Fenster
-Clotho SHALL in einer beliebigen Fläche des Fensters arbeiten und nichts außerhalb davon zeichnen oder abfangen.
+### Requirement: Embedding in a window
+Clotho SHALL work in any area of the window and neither draw nor catch anything outside of it.
 
-#### Scenario: Seitenleiste links
-- **WHEN** links vom Canvas eine 200 Bildpunkte breite Seitenleiste liegt und der Benutzer über einem Knoten zoomt
-- **THEN** bleibt der Punkt unter dem Zeiger stehen und die Seitenleiste bleibt frei und bedienbar
+#### Scenario: Sidebar on the left
+- **WHEN** there is a sidebar 200 view points wide to the left of the canvas and the user zooms over a node
+- **THEN** the spot under the pointer stays in place and the sidebar stays uncovered and usable
 
-#### Scenario: Zwei Canvas nebeneinander
-- **WHEN** eine Anwendung zwei Canvas zeigt und der Benutzer in einem davon einen Knoten zieht
-- **THEN** ändert sich der andere nicht
+#### Scenario: Two canvases side by side
+- **WHEN** an application shows two canvases and the user drags a node in one of them
+- **THEN** the other one does not change
 
-### Requirement: Verbindungen entscheiden
-Clotho SHALL die Anwendung vor dem Anlegen einer sonst gültigen Kante fragen, ob sie erlaubt ist, und von ihr die Daten der neuen Kante übernehmen.
+### Requirement: Decide on connections
+Clotho SHALL ask the application before creating an otherwise valid edge whether it is allowed, and take the data of the new edge from it.
 
-#### Scenario: Typen passen nicht
-- **WHEN** die Anwendung eine Verbindung von Zahl zu Text ablehnt
-- **THEN** zeigt die Vorschau das beim Ziehen an und beim Loslassen entsteht keine Kante
+#### Scenario: Types do not match
+- **WHEN** the application refuses a connection from a number to a text
+- **THEN** the preview shows this during the drag and no edge is created on letting go
 
-#### Scenario: Daten der Kante
-- **WHEN** die Anwendung eine Verbindung annimmt und ihr Daten mitgibt
-- **THEN** trägt die neue Kante diese Daten
+#### Scenario: Data of the edge
+- **WHEN** the application accepts a connection and hands over data for it
+- **THEN** the new edge carries this data
 
-### Requirement: Änderungen melden
-Clotho SHALL der Anwendung nach jeder Eingabe mitteilen, ob sich der Graph, nur die Auswahl, nur die Ansicht oder nichts geändert hat.
+### Requirement: Report changes
+Clotho SHALL tell the application after every input whether the graph, only the selection, only the view or nothing has changed.
 
-#### Scenario: Speichern nach einer Änderung
-- **WHEN** der Benutzer einen Knoten zieht und loslässt
-- **THEN** meldet Clotho genau einmal, beim Loslassen, eine abgeschlossene Änderung am Graphen
+#### Scenario: Save after a change
+- **WHEN** the user drags a node and lets go
+- **THEN** Clotho reports a finished change to the graph exactly once, on letting go
 
-#### Scenario: Nur gezoomt
-- **WHEN** der Benutzer zoomt
-- **THEN** meldet Clotho eine Änderung der Ansicht und keine des Graphen
+#### Scenario: Only zoomed
+- **WHEN** the user zooms
+- **THEN** Clotho reports a change of the view and none of the graph
 
-### Requirement: Farben anpassen
-Clotho SHALL die Farben für Hintergrund, Kanten, Anschlüsse, Auswahl und Vorschau aus dem hellen oder dunklen Thema von `ui` ableiten und der Anwendung erlauben, sie zu ersetzen.
+### Requirement: Adjust colors
+Clotho SHALL derive the colors for background, edges, handles, selection and preview from the light or dark theme of `ui` and let the application replace them.
 
-#### Scenario: Helles Thema
-- **WHEN** die Anwendung das helle Thema verwendet
-- **THEN** sind Kanten, Anschlüsse und Auswahl darauf erkennbar
+#### Scenario: Light theme
+- **WHEN** the application uses the light theme
+- **THEN** edges, handles and selection can be made out on it

@@ -1,6 +1,6 @@
 # Canvas spike
 
-Throwaway prototype for the OpenSpec change `canvas-machbarkeit`: 500 nodes and 600 edges on Blood's `ui`, on the desktop and in the browser. It is not Clotho's API.
+Throwaway prototype for the OpenSpec change `canvas-feasibility`: 500 nodes and 600 edges on Blood's `ui`, on the desktop and in the browser. It is not Clotho's API.
 
 Drag a node to move it, drag empty space to pan, use the wheel to zoom, and drag from a right handle to a left handle to connect.
 

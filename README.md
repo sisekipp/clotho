@@ -30,9 +30,9 @@ Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)
 
 | | What | State |
 |---|---|---|
-| [**Feasibility**](openspec/changes/canvas-machbarkeit/proposal.md) | 500 nodes to drag, zoom and connect, on the desktop and in the browser | [Prototype measured](docs/machbarkeit.md) |
-| [**Core**](openspec/changes/archive/2026-12-29-kern-ohne-oberflaeche/proposal.md) | Graph, viewport, selection, undo | [Done](pkg/clotho_core) |
-| **Canvas** | Custom nodes, handles, edges, pan and zoom | Later |
+| [**Feasibility**](openspec/changes/canvas-feasibility/proposal.md) | 500 nodes to drag, zoom and connect, on the desktop and in the browser | [Prototype measured](docs/feasibility.md) |
+| [**Core**](openspec/changes/archive/2026-12-29-core-without-ui/proposal.md) | Graph, viewport, selection, undo | [Done](pkg/clotho_core) |
+| [**Canvas**](openspec/changes/canvas/proposal.md) | Custom nodes, handles, edges, pan and zoom | Proposed |
 | **Extras** | Minimap, controls, automatic layout | Later |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
@@ -52,10 +52,10 @@ e.remove_node(clean)?
 let _ = e.undo()
 ```
 
-The [full example](examples/kern/kern.blood) runs with Blood 0.0.26:
+The [full example](examples/core/tour.blood) runs with Blood 0.0.26:
 
 ```console
-$ blood run examples/kern/cli
+$ blood run examples/core/cli
 built:   load(0, 0) clean(200, 0) plot(400, 0), edges: 2
 refused: Rejected.WrongDirection
 dragged: load(0, 0) clean(200, 0) plot(500, 100), edges: 2
@@ -77,12 +77,12 @@ In Greek mythology [Clotho](https://en.wikipedia.org/wiki/Clotho) is one of the 
 
 ## Working on it
 
-Every change starts as a plan, with [OpenSpec](https://github.com/Fission-AI/OpenSpec). The plans are written in German.
+Every change starts as a plan, with [OpenSpec](https://github.com/Fission-AI/OpenSpec).
 
 ```sh
 npm install -g @fission-ai/openspec
 openspec list                                   # the changes in progress
-openspec show canvas-machbarkeit                # one of them
+openspec show canvas-feasibility                # one of them
 ```
 
 Ideas and questions are welcome in the [issues](https://github.com/sisekipp/clotho/issues).

@@ -2,42 +2,42 @@
 
 ## Why
 
-Der Prototyp zeigt feste Kästchen, und der Kern `clotho_core` zeichnet nichts. Erst ein Canvas, der beides verbindet, macht aus Clotho eine Bibliothek, mit der jemand einen eigenen Node-Editor für Desktop und Browser bauen kann.
+The prototype shows fixed boxes, and the core `clotho_core` draws nothing. Only a canvas that combines the two turns Clotho into a library with which someone can build their own node editor for desktop and browser.
 
 ## What Changes
 
-- Ein neues Paket `clotho` zeichnet einen `clotho_core.Editor` mit Bloods `ui` und setzt Eingaben in Änderungen um. Wer es einbindet, bekommt den Kern mit.
-- **Eigene Knoten:** Die Anwendung zeichnet den Inhalt jedes Knotens selbst, auch mit Knöpfen und Textfeldern. Clotho kümmert sich um Lage, Zoom, Anschlüsse und Kanten.
-- **Bedienung:** Knoten einzeln oder gemeinsam ziehen, verbinden, auswählen per Klick und Rechteck, löschen, rückgängig machen und wiederholen, Ansicht verschieben und zoomen.
-- **Verbindungsregeln:** Die Anwendung entscheidet, welche Verbindungen erlaubt sind. Schon beim Ziehen ist zu sehen, ob das Loslassen eine Kante ergibt.
-- **Einbettung:** Der Canvas kann ein Teil des Fensters sein, etwa neben einer Seitenleiste.
-- **Tempo in Chrome:** Die Ursache für ausgelassene Bilder beim Zoomen und Ziehen wird gesucht und, soweit ohne Eingriff in `ui` möglich, behoben.
-- Ein Beispielprogramm läuft als Fenster und im Browser.
+- A new package `clotho` draws a `clotho_core.Editor` with Blood's `ui` and turns input into changes. Whoever adds it gets the core along with it.
+- **Custom nodes:** the application draws the content of every node itself, including buttons and text fields. Clotho takes care of position, zoom, handles and edges.
+- **Interaction:** drag nodes alone or together, connect, select by click and rectangle, delete, undo and redo, pan and zoom the view.
+- **Connection rules:** the application decides which connections are allowed. While dragging, users already see whether letting go will create an edge.
+- **Embedding:** the canvas can be one part of the window, for example next to a sidebar.
+- **Speed in Chrome:** the cause of the skipped frames while zooming and dragging is tracked down and, as far as possible without touching `ui`, fixed.
+- An example program runs as a window and in the browser.
 
-Nicht Teil dieses Changes:
+Not part of this change:
 
-- Minimap, Bedienknöpfe für Zoom, Hintergrundraster und Auto-Layout
-- Knoten, die ihre Größe nach dem Inhalt richten. Die Anwendung gibt die Größe vor.
-- Beschriftungen auf Kanten, eigene Kantenformen und das Umhängen bestehender Kanten
-- Mitlaufen der Ansicht, wenn beim Ziehen der Rand erreicht ist
-- Touch, Pinch auf dem Desktop, Mobil und Terminal
-- Speichern und Laden, Kopieren und Einfügen
-- Veröffentlichung als Paket und Zusagen zur Stabilität der API
+- minimap, zoom buttons, background grid and automatic layout
+- nodes that size themselves to their content. The application sets the size.
+- labels on edges, custom edge shapes and reattaching existing edges
+- the view following along when a drag reaches the border
+- touch, pinch on the desktop, mobile and terminal
+- saving and loading, copy and paste
+- publishing as a package, and promises about API stability
 
 ## Capabilities
 
 ### New Capabilities
 
-- `canvas-input`: Wie Maus und Tastatur den Graphen, die Auswahl und die Ansicht verändern.
-- `app-integration`: Was eine Anwendung beisteuert und erfährt, wenn sie den Canvas einbindet: Knoteninhalt, Verbindungsregeln, Einbettung und Meldungen.
+- `canvas-input`: How mouse and keyboard change the graph, the selection and the view.
+- `app-integration`: What an application contributes and learns when it embeds the canvas: node content, connection rules, embedding and notifications.
 
 ### Modified Capabilities
 
-- `node-canvas`: Ergänzt um Auswahl, Anschlüsse nach Vorgabe der Anwendung und die Anzeige erlaubter Verbindungen. Die Anforderungen aus `canvas-machbarkeit` gelten unverändert weiter, auch die zur Bildzeit.
+- `node-canvas`: Extended with selection, handles as set by the application, and showing allowed connections. The requirements from `canvas-feasibility` continue to apply unchanged, including the one on frame time.
 
 ## Impact
 
-- **Code:** neues Paket `pkg/clotho/` und ein Beispiel unter `examples/flow/` mit Einstiegen für Desktop und Browser. Der Prototyp unter `spikes/canvas/` entfällt am Ende, sein Messbericht bleibt.
-- **Kern:** `clotho_core` bekommt höchstens kleine Ergänzungen, seine Specs ändern sich nicht.
-- **Abhängigkeiten:** `ui` und `ui.web` aus Blood 0.0.26. Anwendungen müssen dafür wie bisher `allow_ffi` erlauben.
-- **Reihenfolge:** setzt den Kern in `main` voraus. `canvas-machbarkeit` muss vor diesem Change archiviert werden, weil er `node-canvas` anlegt.
+- **Code:** a new package `pkg/clotho/` and an example in `examples/flow/` with entry points for desktop and browser. The prototype in `spikes/canvas/` is removed at the end, its report stays.
+- **Core:** `clotho_core` gets small additions at most, its specs do not change.
+- **Dependencies:** `ui` and `ui.web` from Blood 0.0.26. Applications have to allow `allow_ffi` for them, as before.
+- **Order:** requires the core in `main`. `canvas-feasibility` must be archived before this change, because it creates `node-canvas`.

@@ -2,34 +2,34 @@
 
 ## ADDED Requirements
 
-### Requirement: Anschlüsse nach Vorgabe der Anwendung
-Der Canvas SHALL jeden Anschluss an der Seite und Stelle des Knotens zeichnen, die im Graphen angegeben ist, und Kanten genau dort beginnen und enden lassen.
+### Requirement: Handles as set by the application
+The canvas SHALL draw every handle on the side and at the place of the node given in the graph, and let edges begin and end exactly there.
 
-#### Scenario: Zwei Ausgänge rechts
-- **WHEN** ein Knoten zwei Ausgänge auf der rechten Seite bei einem Viertel und drei Vierteln der Höhe hat
-- **THEN** sind beide an diesen Stellen zu sehen und ihre Kanten beginnen dort
+#### Scenario: Two sources on the right
+- **WHEN** a node has two sources on its right side at one quarter and three quarters of the height
+- **THEN** both are shown at these places and their edges begin there
 
-#### Scenario: Anschlüsse oben und unten
-- **WHEN** eine Kante von einem Anschluss unten zu einem Anschluss oben führt
-- **THEN** verlässt die Kurve den ersten Knoten nach unten und erreicht den zweiten von oben
+#### Scenario: Handles at the top and bottom
+- **WHEN** an edge leads from a handle at the bottom to a handle at the top
+- **THEN** the curve leaves the first node downward and reaches the second from above
 
-### Requirement: Auswahl sichtbar machen
-Der Canvas SHALL ausgewählte Knoten und Kanten deutlich anders darstellen als nicht ausgewählte.
+### Requirement: Show the selection
+The canvas SHALL show selected nodes and edges clearly differently from those that are not selected.
 
-#### Scenario: Knoten und Kante ausgewählt
-- **WHEN** ein Knoten und eine Kante ausgewählt sind
-- **THEN** unterscheiden sich beide sichtbar von den übrigen
+#### Scenario: Node and edge selected
+- **WHEN** a node and an edge are selected
+- **THEN** both look visibly different from the others
 
-### Requirement: Mögliche Verbindung anzeigen
-Der Canvas SHALL beim Verbinden zeigen, ob das Loslassen an der aktuellen Stelle eine Kante ergibt.
+### Requirement: Show whether a connection is possible
+The canvas SHALL show while connecting whether letting go at the current spot creates an edge.
 
-#### Scenario: Erlaubtes und verbotenes Ziel
-- **WHEN** der Benutzer eine Verbindung erst über einen erlaubten und dann über einen verbotenen Anschluss zieht
-- **THEN** sieht die Vorschau in beiden Fällen unterschiedlich aus
+#### Scenario: Allowed and forbidden target
+- **WHEN** the user drags a connection first over an allowed handle and then over a forbidden one
+- **THEN** the preview looks different in the two cases
 
-### Requirement: Reihenfolge der Knoten
-Der Canvas SHALL überlappende Knoten in der Reihenfolge des Graphen zeichnen und Eingaben dem obersten Knoten unter dem Zeiger geben.
+### Requirement: Order of the nodes
+The canvas SHALL draw overlapping nodes in the order of the graph and give input to the topmost node under the pointer.
 
-#### Scenario: Zwei Knoten überlappen
-- **WHEN** B nach A hinzugefügt wurde und der Benutzer in die Überlappung klickt
-- **THEN** liegt B oben und wird ausgewählt
+#### Scenario: Two nodes overlap
+- **WHEN** B was added after A and the user clicks where they overlap
+- **THEN** B is on top and gets selected

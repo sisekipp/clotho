@@ -2,54 +2,54 @@
 
 ## Purpose
 
-Merkt sich, welche Knoten und Kanten ausgewählt sind, und lässt Anwendungen das Ausgewählte gemeinsam bearbeiten.
+Keeps track of which nodes and edges are selected and lets applications work on the selected elements together.
 
 ## Requirements
 
-### Requirement: Knoten und Kanten auswählen
-Der Kern SHALL eine Auswahl aus Knoten und Kanten ersetzen, erweitern, umkehren und leeren.
+### Requirement: Select nodes and edges
+The core SHALL replace, extend, toggle and clear a selection of nodes and edges.
 
-#### Scenario: Auswahl ersetzen
-- **WHEN** A ausgewählt ist und die Anwendung die Auswahl durch B ersetzt
-- **THEN** ist nur B ausgewählt
+#### Scenario: Replace the selection
+- **WHEN** A is selected and the application replaces the selection with B
+- **THEN** only B is selected
 
-#### Scenario: Einzelnes Element umschalten
-- **WHEN** A und B ausgewählt sind und die Anwendung A umschaltet
-- **THEN** ist nur noch B ausgewählt
+#### Scenario: Toggle a single element
+- **WHEN** A and B are selected and the application toggles A
+- **THEN** only B is still selected
 
-### Requirement: Auswahl per Rechteck
-Der Kern SHALL alle Knoten auswählen, die ein Rechteck in Weltkoordinaten vollständig enthält, oder auf Wunsch alle, die es berührt.
+### Requirement: Select by rectangle
+The core SHALL select all nodes that a rectangle in world coordinates fully contains or, on request, all nodes it touches.
 
-#### Scenario: Teilweise überdeckt
-- **WHEN** das Rechteck A ganz und B nur zur Hälfte überdeckt
-- **THEN** ist in der Voreinstellung nur A ausgewählt und beim Berühren A und B
+#### Scenario: Partly covered
+- **WHEN** the rectangle covers all of A and only half of B
+- **THEN** only A is selected by default, and A and B are selected when touching counts
 
-#### Scenario: Rechteck nach links oben aufgezogen
-- **WHEN** das Rechteck von rechts unten nach links oben aufgezogen wird
-- **THEN** ist die Auswahl dieselbe wie bei umgekehrter Richtung
+#### Scenario: Rectangle drawn towards the top left
+- **WHEN** the rectangle is drawn from the bottom right to the top left
+- **THEN** the selection is the same as in the opposite direction
 
-#### Scenario: Kanten im Rechteck
-- **WHEN** das Rechteck A und B auswählt und beide verbunden sind
-- **THEN** ist auch die Kante zwischen A und B ausgewählt, eine Kante von A zu einem nicht ausgewählten Knoten dagegen nicht
+#### Scenario: Edges in the rectangle
+- **WHEN** the rectangle selects A and B and the two are connected
+- **THEN** the edge between A and B is selected too, but an edge from A to a node that is not selected is not
 
-### Requirement: Auswahl löschen
-Der Kern SHALL alle ausgewählten Knoten und Kanten samt anhängenden Kanten in einem einzigen Schritt des Verlaufs löschen.
+### Requirement: Delete the selection
+The core SHALL delete all selected nodes and edges, together with attached edges, in a single step of the history.
 
-#### Scenario: Mehrere Knoten löschen
-- **WHEN** drei ausgewählte Knoten gelöscht werden und danach einmal Rückgängig aufgerufen wird
-- **THEN** sind alle drei Knoten und ihre Kanten wieder da
+#### Scenario: Delete several nodes
+- **WHEN** three selected nodes are deleted and undo is called once
+- **THEN** all three nodes and their edges are back
 
-#### Scenario: Alles löschen
-- **WHEN** in einem Graphen mit 10.000 Knoten und 12.000 Kanten alles ausgewählt und gelöscht wird
-- **THEN** dauern Löschen und Rückgängig auf dem Referenzgerät jeweils höchstens 100 Millisekunden
+#### Scenario: Delete everything
+- **WHEN** everything is selected and deleted in a graph with 10,000 nodes and 12,000 edges
+- **THEN** deleting and undoing each take at most 100 milliseconds on the reference device
 
-### Requirement: Auswahl bleibt gültig
-Der Kern SHALL Elemente aus der Auswahl nehmen, sobald sie nicht mehr im Graphen sind.
+### Requirement: The selection stays valid
+The core SHALL take elements out of the selection as soon as they are no longer in the graph.
 
-#### Scenario: Ausgewählter Knoten verschwindet
-- **WHEN** ein ausgewählter Knoten gelöscht oder sein Hinzufügen rückgängig gemacht wird
-- **THEN** enthält die Auswahl ihn nicht mehr
+#### Scenario: A selected node disappears
+- **WHEN** a selected node is removed or its addition is undone
+- **THEN** the selection no longer contains it
 
-#### Scenario: Knoten kommt zurück
-- **WHEN** das Löschen eines ausgewählten Knotens rückgängig gemacht wird
-- **THEN** ist der Knoten wieder da und nicht ausgewählt
+#### Scenario: A node comes back
+- **WHEN** the removal of a selected node is undone
+- **THEN** the node is back and not selected

@@ -2,90 +2,90 @@
 
 ## Purpose
 
-Legt fest, wie Maus und Tastatur den Graphen, die Auswahl und die Ansicht verändern, damit sich jeder mit Clotho gebaute Editor auf Desktop und im Browser gleich bedient.
+Defines how mouse and keyboard change the graph, the selection and the view, so that every editor built with Clotho works the same on the desktop and in the browser.
 
 ## ADDED Requirements
 
-### Requirement: Auswahl per Klick
-Der Canvas SHALL den angeklickten Knoten oder die angeklickte Kante als einziges Element auswählen und die Auswahl bei einem Klick auf freie Fläche leeren.
+### Requirement: Select by click
+The canvas SHALL select the clicked node or edge as the only element, and clear the selection on a click on empty space.
 
-#### Scenario: Klick auf eine Kante
-- **WHEN** der Benutzer höchstens 6 Bildpunkte neben einer Kante klickt und dort kein Knoten liegt
-- **THEN** ist nur diese Kante ausgewählt
+#### Scenario: Click on an edge
+- **WHEN** the user clicks at most 6 view points away from an edge and there is no node at that spot
+- **THEN** only this edge is selected
 
-#### Scenario: Auswahl erweitern
-- **WHEN** A ausgewählt ist und der Benutzer B mit gedrückter Cmd-Taste (macOS) oder Strg-Taste (sonst) anklickt
-- **THEN** sind A und B ausgewählt, und ein zweiter solcher Klick auf B nimmt B wieder heraus
+#### Scenario: Extend the selection
+- **WHEN** A is selected and the user clicks B while holding the Cmd key (macOS) or the Ctrl key (elsewhere)
+- **THEN** A and B are selected, and a second such click on B takes B out again
 
-### Requirement: Auswahl per Rechteck
-Der Canvas SHALL beim Ziehen auf freier Fläche mit gedrückter Umschalttaste ein Rechteck zeigen und alle vollständig enthaltenen Knoten auswählen.
+### Requirement: Select by rectangle
+The canvas SHALL show a rectangle while the user drags on empty space with the Shift key held, and select all nodes it fully contains.
 
-#### Scenario: Rechteck über zwei Knoten
-- **WHEN** der Benutzer ein Rechteck um zwei verbundene Knoten zieht
-- **THEN** sind beide Knoten und die Kante zwischen ihnen ausgewählt und die Ansicht hat sich nicht bewegt
+#### Scenario: Rectangle over two nodes
+- **WHEN** the user draws a rectangle around two connected nodes
+- **THEN** both nodes and the edge between them are selected and the view has not moved
 
-### Requirement: Auswahl gemeinsam ziehen
-Der Canvas SHALL beim Ziehen eines ausgewählten Knotens alle ausgewählten Knoten bewegen und den Vorgang als einen Schritt des Verlaufs aufzeichnen.
+### Requirement: Drag the selection together
+The canvas SHALL move all selected nodes when a selected node is dragged, and record the drag as one step of the history.
 
-#### Scenario: Drei Knoten ziehen
-- **WHEN** drei Knoten ausgewählt sind, der Benutzer einen davon zieht und danach einmal Rückgängig auslöst
-- **THEN** bewegen sich beim Ziehen alle drei gleich weit und stehen danach wieder am Ausgangspunkt
+#### Scenario: Drag three nodes
+- **WHEN** three nodes are selected, the user drags one of them and then triggers undo once
+- **THEN** all three move by the same distance during the drag and are back where they started afterwards
 
-#### Scenario: Nicht ausgewählten Knoten ziehen
-- **WHEN** A ausgewählt ist und der Benutzer B zieht
-- **THEN** wird B zur einzigen Auswahl und nur B bewegt sich
+#### Scenario: Drag a node that is not selected
+- **WHEN** A is selected and the user drags B
+- **THEN** B becomes the only selection and only B moves
 
-#### Scenario: Zittern beim Klicken
-- **WHEN** der Zeiger sich zwischen Drücken und Loslassen um höchstens 3 Bildpunkte bewegt
-- **THEN** gilt das als Klick und kein Knoten bewegt sich
+#### Scenario: Jitter while clicking
+- **WHEN** the pointer moves by at most 3 view points between pressing and letting go
+- **THEN** that counts as a click and no node moves
 
-### Requirement: Verbinden in beide Richtungen
-Der Canvas SHALL eine Verbindung vom Ausgang zum Eingang und ebenso vom Eingang zum Ausgang ziehen lassen und beim Loslassen den nächsten Anschluss im Umkreis von 20 Bildpunkten verwenden.
+### Requirement: Connect in both directions
+The canvas SHALL let a connection be dragged from source to target as well as from target to source, and on letting go use the nearest handle within 20 view points.
 
-#### Scenario: Vom Eingang aus
-- **WHEN** der Benutzer vom Eingang von B zum Ausgang von A zieht
-- **THEN** entsteht eine Kante von A nach B
+#### Scenario: Starting at the target
+- **WHEN** the user drags from the target of B to the source of A
+- **THEN** an edge from A to B is created
 
-#### Scenario: Knapp daneben
-- **WHEN** der Benutzer 15 Bildpunkte neben einem passenden Anschluss loslässt
-- **THEN** entsteht die Kante zu diesem Anschluss
+#### Scenario: Just missed
+- **WHEN** the user lets go 15 view points away from a matching handle
+- **THEN** the edge to this handle is created
 
-### Requirement: Vorgang abbrechen
-Der Canvas SHALL ein laufendes Ziehen, Verbinden oder Auswahlrechteck mit der Escape-Taste abbrechen und den Zustand davor wiederherstellen.
+### Requirement: Cancel a gesture
+The canvas SHALL cancel a drag, connection or selection rectangle in progress with the Escape key and restore the state before it.
 
-#### Scenario: Escape beim Ziehen
-- **WHEN** der Benutzer beim Ziehen eines Knotens Escape drückt und danach die Maus weiterbewegt
-- **THEN** steht der Knoten am Ausgangspunkt und bleibt dort, und es gibt keinen neuen Schritt im Verlauf
+#### Scenario: Escape while dragging
+- **WHEN** the user presses Escape while dragging a node and then keeps moving the mouse
+- **THEN** the node is back where it started and stays there, and there is no new step in the history
 
-#### Scenario: Fenster verliert den Zeiger
-- **WHEN** das System den Ziehvorgang abbricht
-- **THEN** ist die Wirkung dieselbe wie bei Escape
+#### Scenario: The window loses the pointer
+- **WHEN** the system cancels the drag
+- **THEN** the effect is the same as with Escape
 
-### Requirement: Tastenkürzel
-Der Canvas SHALL mit Tastaturfokus auf Entf und Rücktaste die Auswahl löschen, auf Cmd/Strg+Z rückgängig machen, auf Cmd/Strg+Umschalt+Z wiederholen und auf Cmd/Strg+A alles auswählen.
+### Requirement: Keyboard shortcuts
+The canvas SHALL, while it has keyboard focus, delete the selection on Delete and Backspace, undo on Cmd/Ctrl+Z, redo on Cmd/Ctrl+Shift+Z and select everything on Cmd/Ctrl+A.
 
-#### Scenario: Löschen und zurückholen
-- **WHEN** der Benutzer einen Knoten anklickt, die Rücktaste und dann Cmd/Strg+Z drückt
-- **THEN** ist der Knoten mit seinen Kanten wieder da
+#### Scenario: Delete and bring back
+- **WHEN** the user clicks a node, presses Backspace and then Cmd/Ctrl+Z
+- **THEN** the node is back with its edges
 
-#### Scenario: Textfeld in einem Knoten
-- **WHEN** der Benutzer in einem Textfeld innerhalb eines Knotens die Rücktaste drückt
-- **THEN** ändert sich nur der Text und kein Knoten wird gelöscht
+#### Scenario: Text field in a node
+- **WHEN** the user presses Backspace in a text field inside a node
+- **THEN** only the text changes and no node is deleted
 
-### Requirement: Bedienelemente in Knoten
-Der Canvas SHALL Knöpfe, Textfelder und andere Bedienelemente im Inhalt eines Knotens selbst reagieren lassen, ohne den Knoten zu ziehen.
+### Requirement: Controls in nodes
+The canvas SHALL let buttons, text fields and other controls in a node's content react themselves, without dragging the node.
 
-#### Scenario: Knopf im Knoten
-- **WHEN** der Benutzer einen Knopf im Knoten drückt und den Zeiger dabei leicht bewegt
-- **THEN** löst der Knopf aus oder nicht, wie es für Knöpfe in `ui` üblich ist, und der Knoten bewegt sich nicht
+#### Scenario: Button in a node
+- **WHEN** the user presses a button in a node and moves the pointer slightly while doing so
+- **THEN** the button fires or not, as is usual for buttons in `ui`, and the node does not move
 
-#### Scenario: Freie Stelle im Knoten
-- **WHEN** der Benutzer an einer Stelle des Inhalts ohne Bedienelement zieht
-- **THEN** bewegt sich der Knoten
+#### Scenario: Free spot in a node
+- **WHEN** the user drags at a spot of the content without a control
+- **THEN** the node moves
 
-### Requirement: Nur ansehen
-Der Canvas SHALL auf Wunsch der Anwendung Verschieben der Ansicht, Zoom und Auswahl erlauben, aber jede Änderung am Graphen verhindern.
+### Requirement: View only
+The canvas SHALL, at the application's request, allow panning, zooming and selecting but prevent every change to the graph.
 
-#### Scenario: Ziehen im Ansichtsmodus
-- **WHEN** der Ansichtsmodus aktiv ist und der Benutzer einen Knoten zieht oder die Rücktaste drückt
-- **THEN** bleibt der Graph unverändert
+#### Scenario: Drag in view-only mode
+- **WHEN** view-only mode is on and the user drags a node or presses Backspace
+- **THEN** the graph stays unchanged

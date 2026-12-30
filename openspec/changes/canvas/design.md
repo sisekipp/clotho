@@ -2,24 +2,24 @@
 
 ## Context
 
-Motivation und Umfang stehen in [proposal.md](proposal.md). Vorhanden sind der [Kern](../../../pkg/clotho_core/editor.blood) und der [Prototyp](../../../spikes/canvas/view.blood) samt [Messbericht](../../../docs/machbarkeit.md). Vom Prototyp gelten weiter: Platzierung über die rechte untere Ecke, scharfe Schrift durch Anlegen in der Zoomstufe und höchstens 16 Kanten je Zeichenfläche ([Design dazu](../canvas-machbarkeit/design.md), Entscheidungen 1 bis 3).
+Motivation and scope are in [proposal.md](proposal.md). What exists is the [core](../../../pkg/clotho_core/editor.blood) and the [prototype](../../../spikes/canvas/view.blood) with its [report](../../../docs/feasibility.md). From the prototype, the following still applies: placement by the bottom right corner, sharp text by laying out at the zoom level, and at most 16 edges per drawing surface ([its design](../canvas-feasibility/design.md), decisions 1 to 3).
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Eine Anwendung braucht für einen ersten eigenen Editor höchstens etwa 60 Zeilen.
-- Alle Eingaben lassen sich ohne Fenster testen.
-- Der Canvas hält keine Kopie des Graphen.
+- An application needs no more than about 60 lines for a first editor of its own.
+- All input can be tested without a window.
+- The canvas keeps no copy of the graph.
 
 **Non-Goals:**
 
-- Eine Fassung ohne `ui`. Das Terminal bekommt später ein eigenes Paket auf demselben Kern.
-- Austauschbare Gesten und Tastenkürzel. Erst einmal gibt es eine gute Voreinstellung.
+- A version without `ui`. The terminal gets its own package on the same core later.
+- Replaceable gestures and keyboard shortcuts. For now there is one good default.
 
 ## Decisions
 
-### 1. Die Anwendung schreibt die Schleife über die Knoten
+### 1. The application writes the loop over the nodes
 
 ```blood
 clotho.canvas(s.flow, mut v, area, { m => Msg.Flow(m) }) { mut v =>
@@ -31,68 +31,68 @@ clotho.canvas(s.flow, mut v, area, { m => Msg.Flow(m) }) { mut v =>
 }
 ```
 
-`clotho.canvas` zeichnet Hintergrund, Kanten, Vorschau und Auswahlrechteck und nimmt Eingaben an. `clotho.node` platziert einen Knoten, zeichnet seine Anschlüsse und lässt Knoten außerhalb des sichtbaren Bereichs weg.
+`clotho.canvas` draws the background, edges, preview and selection rectangle, and receives input. `clotho.node` places a node, draws its handles and leaves out nodes outside the visible area.
 
-Alternative: eine einzige Funktion, die selbst über die Knoten läuft und je Knoten einen Rückruf aufruft, ähnlich den [`nodeTypes` von React Flow](https://reactflow.dev/api-reference/react-flow). Der Compiler lehnt das ab: Der Rückruf könnte den geliehenen Knoten in der `View` behalten. Die sichtbare Schleife kostet eine Zeile und erlaubt der Anwendung dafür, einzelne Knoten auszulassen.
+Alternative: a single function that loops over the nodes itself and calls back for each node, similar to the [`nodeTypes` of React Flow](https://reactflow.dev/api-reference/react-flow). The compiler refuses that: the callback could keep the borrowed node in the `View`. The visible loop costs one line and in return lets the application leave out individual nodes.
 
-### 2. Ein einziger Empfänger für alle Eingaben
+### 2. A single receiver for all input
 
-Der Canvas hängt genau einen [`on_input`](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/ui/view.blood) an seine Fläche. Der liefert Koordinaten relativ zum Canvas, gedrückte Zusatztasten und Klickzahl und hält den Zeiger beim Ziehen fest. Welcher Knoten, Anschluss oder welche Kante getroffen ist, berechnet Clotho aus dem Graphen, in der Reihenfolge Anschluss, Knoten, Kante, freie Fläche.
+The canvas attaches exactly one [`on_input`](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/ui/view.blood) to its area. It provides coordinates relative to the canvas, held modifier keys and the click count, and holds on to the pointer during a drag. Clotho calculates from the graph which node, handle or edge was hit, in the order handle, node, edge, empty space.
 
-Bedienelemente in Knoten bekommen ihre Eingaben von `ui` zuerst. Tasten erreichen den Canvas nur, wenn er selbst den Fokus hat, also nicht beim Tippen in einem Textfeld.
+Controls in nodes get their input from `ui` first. Keys reach the canvas only when it has the focus itself, so not while typing in a text field.
 
-Alternative: `on_drag` je Knoten und Anschluss wie im Prototyp. Dort fehlen die Zusatztasten, und jeder Knoten bräuchte eigene Empfänger.
+Alternative: `on_drag` for every node and handle, as in the prototype. It lacks the modifier keys, and every node would need receivers of its own.
 
-Mausbewegungen erzeugen nur während einer Geste eine Nachricht. Sonst würde jede Bewegung ein neues Bild auslösen.
+Mouse movements produce a message only during a gesture. Otherwise every movement would trigger a new frame.
 
-### 3. `Flow<N, E>` hält Kern und Geste
+### 3. `Flow<N, E>` holds the core and the gesture
 
-`Flow` besteht aus dem öffentlichen `editor` und privatem Zustand: laufende Geste, Zoomstufe der Schrift, Farben, Ansichtsmodus. `flow.update(msg, cmds, link)` verarbeitet eine Nachricht und liefert, was sich geändert hat. Der Zeitgeber für scharfe Schrift läuft über `Cmds.scope`, damit die Anwendung ihn nicht kennen muss.
+`Flow` consists of the public `editor` and private state: the gesture in progress, the zoom level of the text, colors, view-only mode. `flow.update(msg, cmds, link)` handles a message and returns what has changed. The timer for sharp text runs through `Cmds.scope`, so that the application does not have to know about it.
 
-Ziehen nutzt die Zusammenfassung des Kerns: `begin` beim Überschreiten der Klickgrenze, `commit` beim Loslassen, `cancel` bei Escape. Neue Positionen werden immer aus den Startpositionen berechnet, damit sich keine Rundungsfehler aufsummieren.
+Dragging uses the core's grouping: `begin` when the click limit is exceeded, `commit` on letting go, `cancel` on Escape. New positions are always calculated from the starting positions, so that rounding errors do not add up.
 
-Ändert die Anwendung den Graphen während einer Geste, etwa durch eine Nachricht aus dem Netz, prüft Clotho bei jeder Bewegung, ob die beteiligten Knoten noch da sind, und bricht sonst ab.
+If the application changes the graph during a gesture, for example because of a message from the network, Clotho checks on every movement whether the nodes involved still exist, and cancels otherwise.
 
-### 4. Eine Funktion für Regel und Daten einer Kante
+### 4. One function for the rule and the data of an edge
 
-`link` bekommt beide Knoten und Anschlüsse und liefert `Option<E>`: Daten heißt erlaubt, `None` heißt abgelehnt. Eine getrennte Regel könnte von der Erzeugung abweichen. Beim Ziehen fragt Clotho dieselbe Funktion, verwirft die Daten und merkt sich nur das Ergebnis für die Vorschau. `link` darf deshalb nichts verändern, was `Option<E>` als geliehener Aufruf ohnehin erzwingt.
+`link` receives both nodes and handles and returns `Option<E>`: data means allowed, `None` means refused. A separate rule could disagree with the creation. During a drag, Clotho asks the same function, discards the data and remembers only the result for the preview. `link` only borrows its arguments and must have no side effects, because it is called often.
 
-### 5. Maße im Knoten rechnet die Anwendung mit `look.px` um
+### 5. The application converts sizes in a node with `look.px`
 
-`look` enthält die Zoomstufe der Schrift, die echte Zoomstufe und ob der Knoten ausgewählt ist. `look.px(13.0)` ergibt die Größe in Bildpunkten. `Style.scale` allein wäre bequemer, [macht Schrift auf dem Mac aber unscharf](../canvas-machbarkeit/design.md).
+`look` contains the zoom level of the text, the real zoom level and whether the node is selected. `look.px(13.0)` gives the size in view points. `Style.scale` alone would be more convenient, but it [makes text blurry on the Mac](../canvas-feasibility/design.md).
 
-Unterhalb der Zoomstufe 0,3 sagt `look`, dass Text nicht mehr lesbar ist. Ob die Anwendung ihn weglässt, entscheidet sie. Unser Beispiel tut es.
+Below zoom level 0.3, `look` says that text is no longer readable. Whether to leave it out is up to the application. Our example does.
 
-### 6. Kanten treffen
+### 6. Hitting edges
 
-Für einen Klick prüft Clotho zuerst das Hüllrechteck und nähert die Kurve dann durch kurze Geradenstücke an. Das geschieht nur beim Drücken, nicht bei jeder Bewegung.
+For a click, Clotho first checks the bounding box and then approximates the curve with short straight pieces. This happens only on pressing, not on every movement.
 
-### 7. Tempo in Chrome
+### 7. Speed in Chrome
 
-Reihenfolge: ungestört messen, GPU-Zeit aufzeichnen, dann ändern. Bekannter Ansatzpunkt ist, dass der [Browser-Adapter](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/ui/web/js/host.js) je Mausrad-Ereignis zweimal zeichnet. In unserer eigenen Startdatei lassen sich mehrere Ereignisse zu einem je Bild zusammenfassen, ohne `ui` zu ändern. Als zweites kommt infrage, unveränderte Knoten mit `begin_memo` zwischenzuspeichern.
+The order is: measure undisturbed, record GPU time, then change. A known starting point is that the [browser adapter](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/ui/web/js/host.js) draws twice per wheel event. In our own startup file, several events can be combined into one per frame without changing `ui`. A second option is caching unchanged nodes with `begin_memo`.
 
-Bleibt das Ziel trotzdem verfehlt, nennt der Messbericht die Ursache, und der Projektinhaber entscheidet, ob ein Issue bei Blood oder ein angepasstes Ziel der nächste Schritt ist.
+If the target is still missed, the report names the cause, and the project owner decides whether an issue at Blood or an adjusted target is the next step.
 
-### 8. Was geprüft ist und was nicht
+### 8. What was tested and what was not
 
-Mit Blood 0.0.26 unter Linux ohne Fenster in einem Wegwerf-Paket ausgeführt, mit einem Knoten neben einer 200 Punkte breiten Seitenleiste:
+Run with Blood 0.0.26 on Linux without a window in a throwaway package, with one node next to a sidebar 200 points wide:
 
-| Annahme | Ergebnis |
+| Assumption | Result |
 |---|---|
-| Ein generischer Canvas in einem eigenen Paket zeichnet von der Anwendung bestimmten Inhalt | funktioniert in der Form aus Entscheidung 1 |
-| Eine Funktion mit eigener Schleife und Rückruf je Knoten | vier Varianten vom Compiler abgelehnt |
-| Knopf im Knoten | sendet die Nachricht der Anwendung, der Canvas bekommt kein Drücken |
-| Ziehen auf freier Stelle im Knoten | der Canvas bekommt Drücken, Bewegen und Loslassen, relativ zu seiner Fläche |
-| Rücktaste nach Klick auf den Canvas | kommt beim Canvas an |
-| Rücktaste im Textfeld eines Knotens | ändert nur den Text |
+| A generic canvas in its own package draws content defined by the application | works in the form of decision 1 |
+| A function with its own loop and a callback per node | four variants refused by the compiler |
+| Button in a node | sends the application's message, the canvas receives no press |
+| Dragging at a free spot in a node | the canvas receives press, movement and release, relative to its area |
+| Backspace after a click on the canvas | reaches the canvas |
+| Backspace in a node's text field | changes only the text |
 
-Nur im Quellcode gelesen: Zusatztasten in `on_input`, `Cmds.scope`, `begin_memo`.
+Only read in the source code: modifier keys in `on_input`, `Cmds.scope`, `begin_memo`.
 
-Noch nicht geprüft: zwei Canvas in einem Fenster, Tastatur im echten Browser und die Bildzeit mit eigenem Knoteninhalt.
+Not yet tested: two canvases in one window, the keyboard in a real browser, and the frame time with custom node content.
 
 ## Risks / Trade-offs
 
-- [Eigener Inhalt kostet mehr Bildzeit als die Kästchen des Prototyps] → Das Beispiel wird mit 500 Knoten gemessen, bevor die Bedienung vollständig ist. Reicht es nicht, kommt das Zwischenspeichern aus Entscheidung 7 vor.
-- [Die Anwendung vergisst `look.px`, und der Inhalt wächst nicht mit] → Beispiel und Kommentare zeigen es durchgehend.
-- [Cmd+Z und Cmd+A sind im Browser vorbelegt] → Im Browser mit echter Tastatur prüfen und die Standardwirkung nur bei Fokus auf dem Canvas unterdrücken.
-- [`ui` ändert sich mit jeder Blood-Version] → Alles, was `ui` anfasst, liegt in `pkg/clotho`. Der Kern bleibt unberührt.
+- [Custom content costs more frame time than the prototype's boxes] → The example is measured with 500 nodes before all interactions are complete. If it is too slow, the caching from decision 7 comes first.
+- [The application forgets `look.px`, and its content does not grow along] → The example and the comments show it throughout.
+- [Cmd+Z and Cmd+A already have a meaning in the browser] → Check with a real keyboard in the browser, and suppress the default effect only while the canvas has the focus.
+- [`ui` changes with every Blood version] → Everything that touches `ui` is in `pkg/clotho`. The core is not affected.
