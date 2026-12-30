@@ -159,6 +159,18 @@ pub fn Editor.begin<N, E>(mut e: Editor<N, E>) fails { GroupOpen } {
     e.history.open = true
 }
 
+/// Starts a group that continues the last step, so that both become one. Taking the group back with
+/// [[Editor.cancel]] takes back all of it. Returns false if there is no step, or if a group is open.
+pub fn Editor.resume<N, E>(mut e: Editor<N, E>) -> bool {
+    if e.history.open { return false }
+    let .Some(step) = e.history.undo.try_pop() else { return false }
+    let Step { ops } = move step
+    for op in ops { if op is .Place { id, .. } { let _ = e.history.placed.insert(id) } }
+    e.history.pending = move ops
+    e.history.open = true
+    true
+}
+
 /// Ends the group. Returns false if it changed nothing, or if there is none.
 pub fn Editor.commit<N, E>(mut e: Editor<N, E>) -> bool {
     if !e.history.open { return false }

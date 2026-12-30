@@ -1,0 +1,287 @@
+/// The scenarios about events, hovering, panning at the border, keys and the wheel. The program is that
+/// of `canvas_tests`; its canvas A is 500 by 600.
+namespace clotho
+
+const RIGHT: u32 = 1u32 << ui.engine.BUTTON_SHIFT
+const MIDDLE: u32 = 2u32 << ui.engine.BUTTON_SHIFT
+const REPEAT: u32 = 16
+const ARROW_UP: i32 = 63232
+const ARROW_DOWN: i32 = 63233
+const ARROW_LEFT: i32 = 63234
+const ARROW_RIGHT: i32 = 63235
+
+fn Rig.right(mut r: Rig, x: f32, y: f32) { r.click(x, y, RIGHT) }
+
+/// Lets time pass, with a frame every 16 ms.
+fn Rig.wait(mut r: Rig, ms: u64) {
+    for _i in 0..ms / 16 {
+        r.w.input_with(mut r.s, .Tick { now_ns: r.w.now_ns + 16000000 }, draw, on)
+        r.frame()
+    }
+}
+
+fn p(x: f32, y: f32) -> clotho_core.Point { .{ x, y } }
+
+// Events
+
+test "a right click tells what it hit and keeps a selection that this is part of" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    let e = r.link(a, b)?
+    r.s.a.editor.select_node(a)?
+    r.s.a.editor.select_node(b)?
+    r.right(100.0, 60.0)
+    assert r.s.events == [.RightClick { on: .Node { id: a }, at: p(100.0, 60.0) }] && selection(r) == (2, 0)
+    r.right(200.0, 82.0)
+    assert r.s.events[1] == .RightClick { on: .Edge { id: e }, at: p(200.0, 82.0) } && selection(r) == (0, 1)
+    r.right(150.0, 80.0)
+    assert r.s.events[2] is .RightClick { on: .Handle { .. }, .. } && selection(r) == (1, 0)
+    r.right(300.0, 400.0)
+    assert r.s.events[3] == .RightClick { on: .Empty, at: p(300.0, 400.0) } && selection(r) == (1, 0)
+    // Also when the graph is locked, but then nothing can be connected.
+    r.s.a.view_only = true
+    r.right(150.0, 80.0)
+    assert r.s.events[4] is .RightClick { on: .Node { .. }, .. } && !r.s.a.busy()
+}
+
+test "a double click tells what it hit, a button keeps its own clicks" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let button = r.add(250.0, 50.0, .Button)?
+    r.click(300.0, 400.0, 0)
+    assert r.s.events.is_empty()
+    r.click(300.0, 400.0, 0)
+    assert r.s.events == [.DoubleClick { on: .Empty, at: p(300.0, 400.0) }]
+    // The third one is not another double click.
+    r.click(300.0, 400.0, 0)
+    r.click(100.0, 60.0, 0)
+    r.click(100.0, 60.0, 0)
+    assert r.s.events.len() == 2 && r.s.events[1] is .DoubleClick { on: .Node { .. }, .. } && r.s.a.editor.is_node_selected(a)
+    let .Some(b) = r.w.rect_of(node_key(button).child("content").child("go")) else { assert false; return }
+    r.click(b.x - SIDE + b.w * 0.5, b.y + b.h * 0.5, 0)
+    r.click(b.x - SIDE + b.w * 0.5, b.y + b.h * 0.5, 0)
+    assert r.s.pressed.len() == 2 && r.s.events.len() == 2
+    // The second press can also begin a drag.
+    r.click(60.0, 105.0, 0)
+    r.drag(60.0, 105.0, 90.0, 105.0, 0)
+    assert r.s.events.len() == 2 && r.at(a).0 == 80.0
+}
+
+test "a new edge that ends nowhere is reported, a refused or canceled one is not" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    r.drag(150.0, 80.0, 200.0, 300.0, 0)
+    assert r.s.events == [.Dropped { from: .{ node: a, handle: OUT }, at: p(200.0, 300.0) }] && r.s.a.editor.edges().is_empty()
+    r.s.closed = .Some(b)
+    r.drag(150.0, 80.0, 250.0, 80.0, 0)
+    r.down(150.0, 80.0, 0)
+    r.to(200.0, 300.0)
+    r.key(ESCAPE, 0)
+    r.up(200.0, 300.0)
+    assert r.s.events.len() == 1 && r.s.a.editor.edges().is_empty()
+    // The end of an existing edge goes back to where it was.
+    r.s.closed = .None
+    let e = r.link(a, b)?
+    r.s.a.editor.select_only_edge(e)?
+    r.frame()
+    r.drag(250.0, 80.0, 200.0, 300.0, 0)
+    assert r.s.events.len() == 1
+}
+
+test "hovering tells what is under the pointer, only on request and only when it changes" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    let e = r.link(a, b)?
+    r.to(100.0, 60.0)
+    assert r.s.asked == 0 && r.s.a.hovered() is .None
+    r.s.a.hovering = true
+    r.frame()
+    r.to(100.0, 60.0)
+    r.to(110.0, 62.0)
+    assert r.s.asked == 1 && r.s.a.hovered() == .Some(.Node { id: a })
+    r.to(200.0, 81.0)
+    assert r.s.a.hovered() == .Some(.Edge { id: e })
+    r.to(150.0, 80.0)
+    assert r.s.a.hovered() == .Some(.Handle { port: .{ node: a, handle: OUT } })
+    r.to(200.0, 300.0)
+    assert r.s.a.hovered() == .Some(.Empty) && r.s.asked == 4 && r.s.changes.is_empty()
+    // Over the sidebar.
+    r.to(-100.0, 300.0)
+    assert r.s.a.hovered() is .None
+    r.to(200.0, 81.0)
+    r.s.a.editor.remove_edge(e)?
+    assert r.s.a.hovered() is .None
+}
+
+test "hovering works over labels and nodes on top of others" {
+    let r = Rig.new()
+    let (_a, _b, e) = pair(mut r, 150.0, LABELED)?
+    let below = r.add(50.0, 300.0, .Button)?
+    let above = r.add(60.0, 310.0, .Plain)?
+    r.s.a.hovering = true
+    r.frame()
+    // Out of reach of the line.
+    r.to(214.0, 122.0)
+    r.to(215.0, 122.0)
+    assert r.s.a.hovered() == .Some(.Edge { id: e })
+    assert r.s.asked == 1
+    r.to(100.0, 340.0)
+    assert r.s.a.hovered() == .Some(.Node { id: above })
+    r.to(52.0, 302.0)
+    assert r.s.a.hovered() == .Some(.Node { id: below })
+    r.to(400.0, 500.0)
+    assert r.s.a.hovered() == .Some(.Empty)
+    // Clicks on the label still work.
+    r.click(214.0, 122.0, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+    r.click(185.0, 125.0, 0)
+    assert r.s.cut.len() == 1
+}
+
+// Panning at the border
+
+test "a node held at the border goes on, and the view with it" {
+    let r = Rig.new()
+    let a = r.add(300.0, 300.0, .Plain)?
+    r.down(350.0, 310.0, 0)
+    r.to(495.0, 310.0)
+    assert r.s.a.editor.viewport == clotho_core.Viewport.new()
+    r.wait(160)
+    let moved = r.s.a.editor.viewport.offset().x
+    assert moved < -100.0 && r.s.a.editor.viewport.offset().y == 0.0
+    // Still under the pointer.
+    assert is_at(r.drawn(a), 445.0, 300.0, 100.0, 60.0)
+    // Closer to the middle it stops.
+    r.to(400.0, 310.0)
+    r.wait(32)
+    let still = r.s.a.editor.viewport
+    r.wait(160)
+    assert r.s.a.editor.viewport == still
+    r.up(400.0, 310.0)
+    assert close(r.at(a).0, 350.0 - still.offset().x) && r.s.changes[r.s.changes.len() - 1] == .Graph
+    r.wait(160)
+    assert r.s.a.editor.viewport == still && r.s.a.editor.undo() && r.at(a) == (300.0, 300.0)
+}
+
+test "Escape and letting go stop the view, and Escape brings the node back" {
+    let r = Rig.new()
+    let a = r.add(300.0, 300.0, .Plain)?
+    r.down(350.0, 310.0, 0)
+    r.to(350.0, 700.0)
+    r.wait(80)
+    assert r.s.a.editor.viewport.offset().y < -50.0
+    r.key(ESCAPE, 0)
+    let still = r.s.a.editor.viewport
+    r.wait(160)
+    assert r.s.a.editor.viewport == still && r.at(a) == (300.0, 300.0)
+    look_at(mut r, 0.0, 0.0, 1.0)
+    // Back at the same place, a second drag starts it again.
+    r.down(350.0, 310.0, 0)
+    r.to(5.0, 310.0)
+    r.wait(80)
+    r.up(5.0, 310.0)
+    let still = r.s.a.editor.viewport
+    r.wait(160)
+    assert still.offset().x > 50.0 && r.s.a.editor.viewport == still
+}
+
+test "new edges and rectangles move the view too, panning and a switched off border do not" {
+    let r = Rig.new()
+    let _ = r.add(300.0, 300.0, .Plain)?
+    for (x, y, mods) in [(400.0f32, 330.0f32, 0u32), (100.0, 100.0, SHIFT)] {
+        look_at(mut r, 0.0, 0.0, 1.0)
+        r.down(x, y, mods)
+        r.to(499.0, 330.0)
+        r.wait(80)
+        r.up(499.0, 330.0)
+        assert r.s.a.editor.viewport.offset().x < -40.0
+    }
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.down(100.0, 100.0, 0)
+    r.to(499.0, 100.0)
+    r.wait(80)
+    assert r.s.a.editor.viewport.offset().x == 399.0
+    r.up(499.0, 100.0)
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.s.a.edge_pan = false
+    r.down(350.0, 310.0, 0)
+    r.to(495.0, 310.0)
+    r.wait(80)
+    assert r.s.a.editor.viewport == clotho_core.Viewport.new()
+}
+
+// Keys and wheel
+
+test "arrow keys move the selection, and a held key is one step" {
+    let r = Rig.new()
+    let a = r.add(100.0, 100.0, .Plain)?
+    let b = r.add(300.0, 100.0, .Plain)?
+    r.click(400.0, 400.0, 0)
+    let asked = r.s.asked
+    r.key(ARROW_RIGHT, 0)
+    // The program can use it.
+    assert r.s.asked == asked && r.at(a) == (100.0, 100.0)
+    r.click(110.0, 105.0, 0)
+    r.key(ARROW_RIGHT, 0)
+    for _i in 0..10u64 { r.key(ARROW_RIGHT, REPEAT) }
+    assert r.at(a) == (155.0, 100.0) && r.at(b) == (300.0, 100.0)
+    r.key(ARROW_UP, SHIFT)
+    assert r.at(a) == (155.0, 80.0)
+    r.key(KEY_Z, CMD)
+    assert r.at(a) == (155.0, 100.0)
+    r.key(KEY_Z, CMD)
+    assert r.at(a) == (100.0, 100.0)
+    r.s.a.grid = .Some(Grid {})
+    r.key(ARROW_DOWN, 0)
+    r.key(ARROW_LEFT, 0)
+    assert r.at(a) == (80.0, 120.0)
+    r.s.a.view_only = true
+    r.key(ARROW_DOWN, 0)
+    assert r.at(a) == (80.0, 120.0)
+}
+
+test "a repeated key does not join what happened in between" {
+    let r = Rig.new()
+    let a = r.add(100.0, 100.0, .Plain)?
+    r.click(110.0, 105.0, 0)
+    r.key(ARROW_RIGHT, 0)
+    r.drag(110.0, 105.0, 210.0, 105.0, 0)
+    r.key(ARROW_RIGHT, REPEAT)
+    assert r.at(a) == (210.0, 100.0) && r.s.a.editor.undo()
+    assert r.at(a) == (205.0, 100.0) && r.s.a.editor.undo()
+    assert r.at(a) == (105.0, 100.0)
+}
+
+test "the program can replace shortcuts and switch them off" {
+    let r = Rig.new()
+    let _ = r.add(100.0, 100.0, .Plain)?
+    r.s.a.keys = Keys { delete: [ui.keys(.Char { ch: 'x' }, ui.Mods {})], select_all: Vec.new<ui.KeyChord>(), ..Keys.standard() }
+    r.frame()
+    r.click(400.0, 400.0, 0)
+    r.key(KEY_A, CMD)
+    assert selection(r) == (0, 0)
+    r.click(110.0, 105.0, 0)
+    r.key(BACKSPACE, 0)
+    assert r.s.a.editor.nodes().len() == 1
+    r.event(ui.engine.EV_TEXT, 0, 0, KEY_X)
+    assert r.s.a.editor.nodes().is_empty()
+}
+
+test "the wheel can pan, and the middle button always does" {
+    let r = Rig.new()
+    let a = r.add(100.0, 100.0, .Plain)?
+    r.s.a.wheel = .Pan
+    r.w.input_with(mut r.s, .Wheel { x: 300.0 + SIDE, y: 300.0, dx: 10.0, dy: 30.0 }, draw, on)
+    r.frame()
+    let v = r.s.a.editor.viewport
+    assert v.offset() == p(-10.0, -30.0) && v.zoom() == 1.0
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.down(150.0, 110.0, MIDDLE)
+    r.to(180.0, 160.0)
+    r.point(ui.engine.EV_UP, MIDDLE, 180.0, 160.0)
+    assert r.s.a.editor.viewport.offset() == p(30.0, 50.0) && !r.s.a.busy()
+    assert r.at(a) == (100.0, 100.0) && selection(r) == (0, 0)
+}

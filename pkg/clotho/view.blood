@@ -31,11 +31,18 @@ pub fn canvas_with<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: cl
     body(mut v)
     overlay(f, mut v, area, look)
     v.end(move root)
-    v.on_input_masked(wanted(f)) { move ev =>
+    let mask = if f.hovering && !f.busy() { wanted(f).with(.Move).with(.Leave) } else { wanted(f) }
+    v.on_input_masked(mask) { move ev =>
+        if !f.busy() && (ev.kind is .Move | .Leave) {
+            let at = clotho_core.Point { x: ev.x, y: ev.y }
+            let on: Option<On> = if ev.kind is .Leave { .None } else if f.over is .Some(id) { .Some(.Edge { id }) } else { .Some(on_of(hit(f, at, edge_at(f, at, look)))) }
+            return if on == f.hover { .Pass } else { .Send(wrap(Msg.Hover { on })) }
+        }
         match read(f, ev, area, .None) {
             .Some(m) => {
                 let m = m
-                if m is .Down { at, add, area, through, .. } { m = .Down { at, add, area, edge: edge_at(f, at, look), through } }
+                if m is .Down { at, add, area, through, twice, size, .. } { m = .Down { at, add, area, edge: edge_at(f, at, look), through, twice, size } }
+                if m is .Right { at, through, .. } { m = .Right { at, edge: edge_at(f, at, look), through } }
                 .Send(wrap(m))
             }
             .None => .Pass
@@ -81,9 +88,18 @@ priv fn pane<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, 
     let inner = v.open_row("inner", hung(area.w - r.x, area.h - r.y))
     defer v.end(move inner)
     v.rect("all", ui.Box { w: .Fixed(area.w), h: .Fixed(area.h) })
-    v.on_input_masked(wanted(f)) { move ev =>
-        match read(f, ev, area, .Some(through)) { .Some(m) => .Send(wrap(m)), .None => .Pass }
+    // The canvas does not know where labels are. It gets the same movement after this.
+    let hovers = f.hovering && !f.busy() && through.node is .None
+    let mask = if hovers { wanted(f).with(.Move).with(.Leave) } else { wanted(f) }
+    v.on_input_masked(mask) { move ev =>
+        let m = if hovers && (ev.kind is .Move | .Leave) { over_label(f, through.label, ev.kind is .Move) } else { read(f, ev, area, .Some(through)) }
+        match move m { .Some(m) => .Send(wrap(m)), .None => .Pass }
     }
+}
+
+priv fn over_label<N, E>(f: Flow<N, E>, label: Option<clotho_core.EdgeId>, inside: bool) -> Option<Msg> {
+    if (f.over == label) == inside { return .None }
+    .Some(.OverLabel { edge: if inside { label } else { .None } })
 }
 
 /// Whether the node lies on top of another one. Runs for every visible node against all below it, so
@@ -162,9 +178,10 @@ priv fn overlay<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Siz
     }
 }
 
-/// Without a gesture, movements mean nothing, and asking for them would cost a pass over the canvas each.
+/// Without a gesture, movements mean nothing here, and asking for them would cost a pass over the canvas each.
 priv fn wanted<N, E>(f: Flow<N, E>) -> ui.InputMask {
     let m = ui.InputMask.of(.Down).with(.Wheel).with(.Key)
+    if types(f.keys) { m = m.with(.Text) }
     if f.busy() { m.with(.Move).with(.Up).with(.Cancel) } else { m }
 }
 
@@ -174,23 +191,20 @@ priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent, area: clotho_core.Size, thr
     // `ui` reports Ctrl as `cmd` outside of macOS.
     let cmd = ev.mods.cmd
     match ev.kind {
-        .Down { button, .. } => if button == .Left { .Some(.Down { at, add: cmd, area: ev.mods.shift, edge: .None, through }) } else { .None }
+        .Down { button, clicks } => match button {
+            .Left => .Some(.Down { at, add: cmd, area: ev.mods.shift, edge: .None, through, twice: clicks == 2, size: area })
+            .Right => .Some(.Right { at, edge: .None, through })
+            .Middle => .Some(.Middle { at, through })
+        }
         .Move => .Some(.Move { at })
-        .Up { button } => if button == .Left { .Some(.Up { at }) } else { .None }
+        .Up { .. } => .Some(.Up { at })
         .Cancel => .Some(.Cancel)
-        .Wheel { dy, .. } => .Some(.Wheel { at, dy })
-        .Key { key, .. } => match key {
-            .Escape => if f.busy() { .Some(.Cancel) } else { .None }
-            .Backspace | .Delete => .Some(.Delete)
-            .Char { ch } if cmd => match ch {
-                'a' | 'A' => .Some(.SelectAll)
-                'c' | 'C' => .Some(.Copy)
-                'x' | 'X' => .Some(.Cut)
-                'v' | 'V' => .Some(.Paste { area })
-                'z' | 'Z' => .Some(if ev.mods.shift || ch == 'Z' { .Redo } else { .Undo })
-                _ => .None
-            }
-            _ => .None
+        .Wheel { dx, dy, .. } => .Some(if f.wheel == .Zoom || cmd { .Wheel { at, dy } } else { .Scroll { dx, dy } })
+        .Key { key, repeat } => command(f, key, ev.mods, repeat, area)
+        // Keys that write something arrive as text.
+        .Text { text } => {
+            if text.is_empty() { return .None }
+            command(f, .Char { ch: std.text.decode_char(text, 0).c }, ev.mods, false, area)
         }
         _ => .None
     }

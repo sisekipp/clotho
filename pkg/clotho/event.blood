@@ -1,0 +1,180 @@
+/// What the program can learn about the pointer, and the keys and settings of the canvas.
+namespace clotho
+
+/// What is at a place of the canvas.
+@derive(Copy, Eq, Show)
+pub enum On {
+    Node { id: clotho_core.NodeId }
+    Edge { id: clotho_core.EdgeId }
+    Handle { port: clotho_core.Port }
+    Empty
+}
+
+/// Something that the canvas leaves to your program, see [[Flow.take_event]]. `at` is in view points,
+/// for placing a menu. [[clotho_core.Viewport.to_world]] turns it into a place for a node.
+@derive(Copy, Eq, Show)
+pub enum Event {
+    /// The right button. What it hit is selected by now.
+    RightClick { on: On, at: clotho_core.Point }
+    /// The left button, twice.
+    DoubleClick { on: On, at: clotho_core.Point }
+    /// The user let go of a new edge, which began at `from`, where there is no handle.
+    Dropped { from: clotho_core.Port, at: clotho_core.Point }
+}
+
+/// What the wheel does.
+@derive(Copy, Eq, Show)
+pub enum Wheel {
+    Zoom
+    /// Moves the view, and zooms with Cmd or Ctrl held.
+    Pan
+}
+
+/// The keys for each command. Make them with `ui.keys`, `ui.cmd` and `ui.cmd_shift`. An empty list
+/// switches the command off, and every key that is in no list goes to your program.
+pub struct Keys {
+    pub delete: Vec<ui.KeyChord>
+    pub undo: Vec<ui.KeyChord>
+    pub redo: Vec<ui.KeyChord>
+    pub select_all: Vec<ui.KeyChord>
+    pub copy: Vec<ui.KeyChord>
+    pub cut: Vec<ui.KeyChord>
+    pub paste: Vec<ui.KeyChord>
+    /// Move the selected nodes, and with Shift four times as far.
+    pub left: Vec<ui.KeyChord>
+    pub right: Vec<ui.KeyChord>
+    pub up: Vec<ui.KeyChord>
+    pub down: Vec<ui.KeyChord>
+}
+
+/// The keys that everyone expects.
+pub fn Keys.standard() -> Keys {
+    Keys {
+        delete: [plain_key(.Backspace), plain_key(.Delete)]
+        undo: [ui.cmd("z")], redo: [ui.cmd_shift("z")], select_all: [ui.cmd("a")]
+        copy: [ui.cmd("c")], cut: [ui.cmd("x")], paste: [ui.cmd("v")]
+        left: [plain_key(.Left)], right: [plain_key(.Right)], up: [plain_key(.Up)], down: [plain_key(.Down)]
+    }
+}
+
+priv fn plain_key(key: ui.KeyIn) -> ui.KeyChord { ui.keys(key, ui.Mods {}) }
+
+/// The command for a pressed key, or `None` if the key is not for the canvas.
+priv fn command<N, E>(f: Flow<N, E>, key: ui.KeyIn, mods: ui.Mods, repeat: bool, area: clotho_core.Size) -> Option<Msg> {
+    if key == .Escape { return if f.busy() { .Some(.Cancel) } else { .None } }
+    let k = ui.keys(key, mods)
+    let keys = f.keys
+    if keys.delete.contains(k) { return .Some(.Delete) }
+    if keys.undo.contains(k) { return .Some(.Undo) }
+    if keys.redo.contains(k) { return .Some(.Redo) }
+    if keys.select_all.contains(k) { return .Some(.SelectAll) }
+    if keys.copy.contains(k) { return .Some(.Copy) }
+    if keys.cut.contains(k) { return .Some(.Cut) }
+    if keys.paste.contains(k) { return .Some(.Paste { area }) }
+    if locked(f) || f.editor.selected_nodes().is_empty() { return .None }
+    if arrow(keys, k) is .Some((x, y)) { return .Some(.Nudge { x, y, repeat }) }
+    if !mods.shift { return .None }
+    let .Some((x, y)) = arrow(keys, ui.keys(key, ui.Mods { shift: false, ..mods })) else { return .None }
+    .Some(.Nudge { x: x * FAR, y: y * FAR, repeat })
+}
+
+priv fn arrow(keys: Keys, k: ui.KeyChord) -> Option<(f32, f32)> {
+    if keys.left.contains(k) { return .Some((-1.0, 0.0)) }
+    if keys.right.contains(k) { return .Some((1.0, 0.0)) }
+    if keys.up.contains(k) { return .Some((0.0, -1.0)) }
+    if keys.down.contains(k) { return .Some((0.0, 1.0)) }
+    .None
+}
+
+/// How far an arrow key moves a node that does not snap, in world units.
+priv const NUDGE: f32 = 5.0
+/// How many times as far with Shift.
+priv const FAR: f32 = 4.0
+
+/// Moves the selected nodes by `x` and `y` steps. While a key repeats, all of it is one step for undo.
+priv fn nudge<N, E>(mut f: Flow<N, E>, x: f32, y: f32, repeat: bool) -> Change {
+    let ids = f.editor.selected_nodes()
+    if locked(f) || ids.is_empty() { return .Nothing }
+    let step = NUDGE
+    if grid_of(f) is .Some(g) { if g.snap { step = g.gap } }
+    // Inside a group of the program, it becomes part of that group.
+    let own = !f.editor.in_group()
+    if own { if !(repeat && f.nudged && f.editor.resume()) { f.editor.begin() catch { _ => {} } } }
+    for id in ids {
+        let .Some(n) = f.editor.node(id) else { continue }
+        f.editor.move_node(id, .{ x: n.at.x + x * step, y: n.at.y + y * step }) catch { _ => {} }
+    }
+    if own { let _ = f.editor.commit() }
+    f.nudged = true
+    .Graph
+}
+
+/// The last thing that happened and is not the canvas's business, once. Ask after every
+/// [[Flow.update]]: the next one forgets it.
+pub fn Flow.take_event<N, E>(mut f: Flow<N, E>) -> Option<Event> {
+    let was = f.event
+    f.event = .None
+    was
+}
+
+/// What is under the pointer, if [[Flow.hovering]] is on. `None` if the pointer is not over the canvas,
+/// or if what was there is gone.
+pub fn Flow.hovered<N, E>(f: Flow<N, E>) -> Option<On> {
+    if !f.hovering { return .None }
+    match f.hover {
+        .Some(.Node { id }) => if f.editor.node(id) is .None { return .None }
+        .Some(.Edge { id }) => if f.editor.edge(id) is .None { return .None }
+        .Some(.Handle { port }) => if port_at(f, port) is .None { return .None }
+        _ => {}
+    }
+    f.hover
+}
+
+priv fn on_of(hit: Hit) -> On {
+    match hit { .Node { id } => .Node { id }, .Edge { id } => .Edge { id }, .Handle { port, .. } => .Handle { port }, .Nothing => .Empty }
+}
+
+/// Selects what the right button hit, unless it is part of the selection already.
+priv fn right_click<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, hit: Hit) -> Change {
+    f.event = .Some(.RightClick { on: on_of(hit), at })
+    let has = match hit {
+        .Node { id } => f.editor.is_node_selected(id)
+        .Handle { port, .. } => f.editor.is_node_selected(port.node)
+        .Edge { id } => f.editor.is_edge_selected(id)
+        .Nothing => true
+    }
+    if has { .Nothing } else { click(mut f, hit, false) }
+}
+
+/// How close to the border the pointer must be during a drag for the view to move, in view points.
+priv const BORDER: f32 = 40.0
+/// How far the view moves at most per tick, in view points.
+priv const FASTEST: f32 = 15.0
+priv const TICK_MS: i64 = 16
+
+/// How far the view should move now, because the user holds something at the border.
+priv fn drift<N, E>(f: Flow<N, E>) -> (f32, f32) {
+    if !f.edge_pan || !(f.gesture is .Drag { .. } | .Connect { .. } | .Area { .. }) { return (0.0, 0.0) }
+    (push(f.pointer.x, f.area.w), push(f.pointer.y, f.area.h))
+}
+
+/// Positive at the start of the axis, where the content has to come in, and negative at its end.
+priv fn push(at: f32, len: f32) -> f32 {
+    // Without a middle that is free of it, nobody could hold anything still.
+    if len < BORDER * 3.0 { return 0.0 }
+    let deep = if at < BORDER { BORDER - at } else if at > len - BORDER { len - BORDER - at } else { 0.0f32 }
+    std.f32.max(-1.0, std.f32.min(1.0, deep / BORDER)) * FASTEST
+}
+
+/// Whether any key is a character without Cmd, Ctrl or Alt.
+priv fn types(k: Keys) -> bool {
+    writes(k.delete) || writes(k.undo) || writes(k.redo) || writes(k.select_all) || writes(k.copy) || writes(k.cut)
+        || writes(k.paste) || writes(k.left) || writes(k.right) || writes(k.up) || writes(k.down)
+}
+
+priv fn writes(keys: [ui.KeyChord]) -> bool {
+    let shift = ui.mods_to_bits(.{ shift: true })
+    // Named keys have codes in a range where Unicode has no characters.
+    for x in keys { if x.key_code > 32 && x.key_code != 127 && !(x.key_code >= 0xE000u32 && x.key_code < 0xF900u32) && (x.mods == 0 || x.mods == shift) { return true } }
+    false
+}

@@ -11,6 +11,25 @@ pub struct Flow<N, E> {
     pub view_only: bool
     /// Dots or lines behind the graph, and what nodes snap to. None at first.
     pub grid: Option<Grid>
+    /// Lets [[Flow.hovered]] tell what is under the pointer. Off at first: every movement of the pointer
+    /// then costs about as much as a frame.
+    pub hovering: bool
+    pub keys: Keys
+    pub wheel: Wheel
+    /// Whether the view moves when the user drags something to the border. On at first.
+    pub edge_pan: bool
+    priv event: Option<Event>
+    priv hover: Option<On>
+    /// The edge whose label is under the pointer.
+    priv over: Option<clotho_core.EdgeId>
+    /// Whether the last change was made with an arrow key.
+    priv nudged: bool
+    /// The size of the canvas and the place of the pointer during a gesture.
+    priv area: clotho_core.Size
+    priv pointer: clotho_core.Point
+    /// Whether a timer moves the view, and a number for the one that counts.
+    priv drifting: bool
+    priv tick: u64
     priv gesture: Gesture
     /// The pane that took the press of this gesture. It stays until the end.
     priv through: Option<Through>
@@ -28,13 +47,26 @@ pub struct Flow<N, E> {
 @derive(Copy, Eq, Show)
 pub enum Msg {
     /// The left button went down. `add` extends the selection, `area` starts a selection rectangle.
-    /// `edge` is the edge that shows at this place, if any: only the canvas knows its shape.
-    Down { at: clotho_core.Point, add: bool, area: bool, edge: Option<clotho_core.EdgeId>, through: Option<Through> }
+    /// `edge` is the edge that shows at this place, if any: only the canvas knows its shape. `twice` is the
+    /// second press of a double click, and `size` that of the canvas.
+    Down { at: clotho_core.Point, add: bool, area: bool, edge: Option<clotho_core.EdgeId>, through: Option<Through>, twice: bool, size: clotho_core.Size }
+    /// The right button went down.
+    Right { at: clotho_core.Point, edge: Option<clotho_core.EdgeId>, through: Option<Through> }
+    /// The middle button went down, which pans wherever it is.
+    Middle { at: clotho_core.Point, through: Option<Through> }
+    /// Something else is under the pointer now.
+    Hover { on: Option<On> }
+    /// The pointer came over the label of an edge, or left it.
+    OverLabel { edge: Option<clotho_core.EdgeId> }
     Move { at: clotho_core.Point }
     Up { at: clotho_core.Point }
     /// Ends the gesture as if it had never begun.
     Cancel
     Wheel { at: clotho_core.Point, dy: f32 }
+    /// The wheel moves the view.
+    Scroll { dx: f32, dy: f32 }
+    /// An arrow key moves the selected nodes by so many steps.
+    Nudge { x: f32, y: f32, repeat: bool }
     Delete
     Copy
     Cut
@@ -45,6 +77,8 @@ pub enum Msg {
     SelectAll
     /// A moment has passed since zoom step `seq`.
     Rest { seq: u64 }
+    /// Time to move the view on, because the user holds something at the border.
+    Tick { seq: u64 }
     /// A press, movement and release in the minimap, in its own points.
     MapDown { at: clotho_core.Point, area: clotho_core.Size, canvas: ui.Id }
     MapMove { at: clotho_core.Point }
@@ -75,7 +109,7 @@ pub enum Change {
 priv enum Gesture {
     Idle
     /// Pressed, and not moved far enough yet to be more than a click.
-    Pressed { at: clotho_core.Point, hit: Hit, add: bool, area: bool }
+    Pressed { at: clotho_core.Point, hit: Hit, add: bool, area: bool, twice: bool }
     /// Holds the world point `anchor` under the pointer.
     Pan { anchor: clotho_core.Point }
     /// Moves `nodes` by `by` world units, `lead` being the one that was pressed. The graph changes only when
@@ -109,6 +143,18 @@ pub fn Flow.new<N, E>(theme: ui.Theme) -> Flow<N, E> {
         held_zoom: .None
         zoom_seq: 0
         grid: .None
+        hovering: false
+        keys: Keys.standard()
+        wheel: .Zoom
+        edge_pan: true
+        event: .None
+        hover: .None
+        over: .None
+        nudged: false
+        area: .{ w: 0.0, h: 0.0 }
+        pointer: .{ x: 0.0, y: 0.0 }
+        drifting: false
+        tick: 0
         copied: .None
         pastes: 0
     }
@@ -124,10 +170,23 @@ pub fn Flow.update<M, N: std.Clone, E: std.Clone>(
     link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>,
 ) -> Change {
     let seq = f.zoom_seq
+    let tick = f.tick
+    f.event = .None
+    if !(msg is .Nudge { .. } | .Tick { .. } | .Rest { .. } | .Hover { .. } | .OverLabel { .. }) {
+        f.nudged = false
+        // The label may move away without a word. The next movement finds it again.
+        f.over = .None
+    }
     let change = step(mut f, msg, link)
+    if !f.drifting && drift(f) != (0.0, 0.0) {
+        f.drifting = true
+        f.tick += 1
+    }
     // The press took the keyboard to the pane, which will not last. Bring it to the canvas.
     if msg is .Down { through: .Some(t), .. } { cmds.focus(t.canvas) }
+    if msg is .Right { through: .Some(t), .. } { cmds.focus(t.canvas) }
     if msg is .MapDown { canvas, .. } { cmds.focus(canvas) }
+    if f.tick != tick { cmds.after(std.time.millis(TICK_MS), wrap(Msg.Tick { seq: f.tick })) }
     if f.zoom_seq != seq { cmds.after(std.time.millis(REST_MS), wrap(Msg.Rest { seq: f.zoom_seq })) }
     change
 }
@@ -212,15 +271,44 @@ priv fn more(a: Change, b: Change) -> Change { if a < b { b } else { a } }
 
 priv fn step<N: std.Clone, E: std.Clone>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>) -> Change {
     match msg {
-        .Down { at, add, area, edge, through } => {
+        .Down { at, add, area, edge, through, twice, size } => {
             let change = cancel(mut f)
             f.through = through
-            let hit = hit(f, at, edge)
-            // Drawn below the nodes, a label gets a press only where no node is.
-            if through is .Some(t) { if t.node is .None { if t.label is .Some(id) { hit = .Edge { id } } } }
-            f.gesture = .Pressed { at, hit, add, area }
+            f.area = size
+            f.gesture = .Pressed { at, hit: pressed(f, at, edge, through), add, area, twice }
             change
         }
+        .Right { at, edge, through } => {
+            let change = cancel(mut f)
+            more(change, right_click(mut f, at, pressed(f, at, edge, through)))
+        }
+        .Middle { at, through } => {
+            let change = cancel(mut f)
+            f.through = through
+            f.gesture = .Pan { anchor: f.editor.viewport.to_world(at) }
+            change
+        }
+        .Hover { on } => { f.hover = on; .Nothing }
+        .OverLabel { edge } => {
+            f.over = edge
+            if edge is .Some(id) { f.hover = .Some(.Edge { id }) }
+            .Nothing
+        }
+        .Tick { seq } => {
+            if seq != f.tick { return .Nothing }
+            let (x, y) = drift(f)
+            if x == 0.0 && y == 0.0 { f.drifting = false; return .Nothing }
+            f.tick += 1
+            f.editor.viewport = f.editor.viewport.panned(x, y)
+            let at = f.pointer
+            more(.View, follow(mut f, at, link))
+        }
+        .Scroll { dx, dy } => {
+            let old = f.editor.viewport
+            f.editor.viewport = old.panned(0.0 - dx, 0.0 - dy)
+            if f.editor.viewport == old { .Nothing } else { .View }
+        }
+        .Nudge { x, y, repeat } => nudge(mut f, x, y, repeat)
         .Move { at } => {
             let begun = begin(mut f, at)
             more(begun, follow(mut f, at, link))
@@ -264,6 +352,12 @@ priv fn step<N: std.Clone, E: std.Clone>(mut f: Flow<N, E>, msg: Msg, link: (clo
         .Redo => if locked(f) || !f.editor.redo() { .Nothing } else { .Graph }
         .SelectAll => if f.busy() { .Nothing } else { f.editor.select_all(); .Selection }
     }
+}
+
+/// What a press hit. Drawn below the nodes, a label gets a press only where no node is.
+priv fn pressed<N, E>(f: Flow<N, E>, at: clotho_core.Point, edge: Option<clotho_core.EdgeId>, through: Option<Through>) -> Hit {
+    if through is .Some(t) { if t.node is .None { if t.label is .Some(id) { return .Edge { id } } } }
+    hit(f, at, edge)
 }
 
 priv fn zoom<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, by: f32) -> Change {
@@ -313,6 +407,7 @@ priv fn begin<N, E>(mut f: Flow<N, E>, to: clotho_core.Point) -> Change {
 /// Lets the gesture follow the pointer. Cancels it if the program has removed what it is about.
 priv fn follow<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>) -> Change {
     let here = f.editor.viewport.to_world(at)
+    f.pointer = at
     if f.gesture is .Connect { from, kind, moves, .. } {
         if port_at(f, from) is .None { return cancel(mut f) }
         if moves is .Some(id) { if f.editor.edge(id) is .None { return cancel(mut f) } }
@@ -373,9 +468,15 @@ priv fn finish<N, E>(mut f: Flow<N, E>, link: (clotho_core.Node<N>, clotho_core.
     f.gesture = .Idle
     match move done {
         .Idle | .Pan { .. } | .Map { .. } => .Nothing
-        .Pressed { hit, add, .. } => click(mut f, hit, add)
-        .Connect { from, kind, to, moves, .. } => {
-            let .Some(port) = to else { return .Nothing }
+        .Pressed { hit, add, at, twice, .. } => {
+            if twice { f.event = .Some(.DoubleClick { on: on_of(hit), at }) }
+            click(mut f, hit, add)
+        }
+        .Connect { from, kind, at, to, moves, .. } => {
+            let .Some(port) = to else {
+                if moves is .None { f.event = .Some(.Dropped { from, at }) }
+                return .Nothing
+            }
             if stays(f, moves, from, port, kind) { return .Nothing }
             let .Some(data) = edge_data(f, from, port, kind, link) else { return .Nothing }
             let (a, b) = if kind == .Source { (from, port) } else { (port, from) }
@@ -456,4 +557,7 @@ priv fn forget<N, E>(mut f: Flow<N, E>) {
     f.gesture = .Idle
     f.through = .None
     f.held_zoom = .None
+    f.hover = .None
+    f.event = .None
+    f.nudged = false
 }

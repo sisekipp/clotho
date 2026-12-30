@@ -31,6 +31,9 @@ struct App {
     side: u32
     /// What the inputs changed, without the ones that changed nothing.
     changes: Vec<Change>
+    events: Vec<Event>
+    /// How many messages canvas A has sent.
+    asked: u32
     /// The node that refuses all connections, if any.
     closed: Option<clotho_core.NodeId>
     /// Shows the minimap at the bottom right of canvas A and the buttons at the bottom left.
@@ -84,6 +87,8 @@ fn on(mut s: App, move m: AppMsg, move cmds: ui.Cmds<AppMsg>) -> ui.Cmds<AppMsg>
                 if closed == .Some(to.id) || closed == .Some(from.id) { .None } else { .Some(x.id * 100) }
             }
             if c != .Nothing { s.changes.push(c) }
+            if s.a.take_event() is .Some(x) { s.events.push(x) }
+            s.asked += 1
         }
         .B(m) => { let _ = s.b.update(m, mut cmds, { m => AppMsg.B(m) }) { _a, _x, _b, _y => .Some(0u32) } }
         .Side => s.side += 1
@@ -101,7 +106,7 @@ fn Rig.new() -> Rig {
     let theme = ui.Theme.dark()
     let w = ui.Scene.open<AppMsg>(4096, 1200.0, 600.0)
     w.prefer(.Instant)
-    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], cut: [], way: [], side: 0, changes: [], closed: .None, parts: false }
+    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], cut: [], way: [], side: 0, changes: [], events: [], asked: 0, closed: .None, parts: false }
     Rig { s: move s, w: move w, sh: ui.Window.headless(.Dark) }
 }
 
