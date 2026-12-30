@@ -49,7 +49,7 @@ A right click selects what it hits, unless that is already part of the selection
 
 ### 3. A timer pans at the border
 
-`ui` sends no input while the pointer rests at the border. So the canvas starts a timer when a drag comes within 40 view points of the border, as it does today for sharpening the text after zooming. Every 16 ms it moves the view by up to 15 points, faster the closer the pointer is to the border or beyond it. The dragged node stays under the pointer. Leaving the border, letting go or Escape stops the timer. Every tick moves the view by a fixed distance and does not measure the time, so the replay gives the same result everywhere. On a slow computer the view then moves more slowly.
+`ui` sends no input while the pointer rests at the border. So the canvas starts a timer when a drag comes within 40 view points of the border, as it does today for sharpening the text after zooming. Every 16 ms it moves the view by up to 15 points, faster the closer the pointer is to the border or beyond it. The dragged node stays under the pointer. Leaving the border, letting go or Escape stops the timer. Every tick moves the view by a fixed distance and does not measure the time, so the replay gives the same result everywhere, as long as no other input comes at the very moment of a tick. On a slow computer the view then moves more slowly.
 
 It applies to nodes, new edges, moved ends of edges and the selection rectangle. `s.flow.edge_pan = false` switches it off.
 
@@ -60,7 +60,7 @@ An arrow key moves the selected nodes by 5 world units, or by one step of the gr
 ### 5. Shortcuts are data
 
 ```blood
-s.flow.keys = clotho.Keys { delete: [clotho.key("x")], select_all: [], ..clotho.Keys.standard() }
+s.flow.keys = clotho.Keys { delete: [ui.keys(.Char { ch: 'x' }, ui.Mods {})], select_all: [], ..clotho.Keys.standard() }
 ```
 
 Each command has a list of key combinations; an empty list switches it off. A function would be more flexible, but the state of a program cannot hold one in the browser build. The canvas passes on every other key, so the application can handle it with `ui`'s own shortcuts.
