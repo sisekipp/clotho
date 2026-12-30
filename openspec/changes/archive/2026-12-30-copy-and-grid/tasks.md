@@ -15,11 +15,11 @@
 
 - [x] 3.1 Draw dots and lines; done when the tests for "Show a grid" and "Readable at every zoom level" pass and there are screenshots in light and dark
 - [x] 3.2 Snap while dragging; done when the tests for "Snap while dragging" pass
-- [ ] 3.3 Measure with 500 nodes on the reference device; done when 95 percent of the frames in Chrome and on the desktop take at most 16.7 ms and the values are in `docs/canvas.md`
+- [x] 3.3 Measure with 500 nodes on the reference device; done when 95 percent of the frames in Chrome and on the desktop take at most 16.7 ms and the values are in `docs/canvas.md`
 
 ## 4. Completion
 
-- [ ] 4.1 Show grid, snapping and copying in `examples/flow`; done when it was used by hand on the Mac and in Chrome
+- [x] 4.1 Show grid, snapping and copying in `examples/flow`; done when it was used by hand on the Mac and in Chrome
 - [x] 4.2 Extend `replay.mjs` with copying, pasting and snapping; done when the native and the WebAssembly build report the same end state
 - [x] 4.3 Describe all three in the README; done when the code shown compiles unchanged
 

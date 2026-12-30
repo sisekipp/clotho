@@ -84,6 +84,23 @@ Tested: the scenarios of the [spec](../openspec/specs/saved-graph/spec.md) in th
 
 Tried by hand on the Mac: the real file dialogs. Not tested yet: those on Windows.
 
+## Copying and grid
+
+Added with the change [copy-and-grid](../openspec/changes/archive/2026-12-30-copy-and-grid/proposal.md). Measured on the same Mac mini, alternating between commit `711ff13` with a visible grid and `222299c`, which has none, three runs each. Values in milliseconds, as a range over the runs.
+
+| Scenario | Desktop, 95th percentile, grid | none | Chrome gap, 95th percentile, grid | none | Chrome, frames in 10 s, grid | none |
+|---|---|---|---|---|---|---|
+| Pan, whole graph visible | 2.98–4.82 | 2.98–5.16 | 10.7–11.8 | 11.1–12.0 | 1000 | 1000 |
+| Pan with names | 3.63–4.96 | 3.60–5.00 | 10.8–11.9 | 11.0–11.9 | 998–1000 | 999–1000 |
+| Zoom | 5.28–7.15 | 5.13–7.14 | 11.9–12.0 | 11.1–12.0 | 994–997 | 995–999 |
+| Drag a node | 3.45–5.95 | 3.27–5.94 | 12.0 | 11.1–11.9 | 1000 | 1000 |
+
+No desktop frame was late. While panning with names in Chrome, the grid adds about 0.5 ms per frame on the main thread (95th percentile 9.3–9.4 ms instead of 8.8–8.9 ms). That still fits into the 10 ms of this display, but only just. One more run without the grid was repeated, because another window came to the front.
+
+The first version, `a8256f6`, was slower: with the grid, the frame in the minimap needed a third drawing layer, and the browser copies the whole picture for each. One of its four runs in Chrome reached only 810 of 1000 frames while panning with names and 823 while zooming (95th percentile of the gap 20.1 ms). Since the fix this has not happened again, but three runs do not prove that it was the only cause.
+
+Tested: the scenarios for [copying](../pkg/clotho_core/copy_tests.blood) in the core, 10,000 random edits that now also paste, and copying, cutting, pasting, the grid and snapping on the [canvas](../pkg/clotho/canvas_tests.blood). The replay copies, cuts, pastes and snaps, and both builds end in the same state. In Chromium on Linux with real input events, the shortcuts work, and copying in a text field copies only the text.
+
 ## What was tested
 
 | What | How |

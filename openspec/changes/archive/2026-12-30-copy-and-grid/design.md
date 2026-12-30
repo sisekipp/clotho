@@ -4,7 +4,7 @@
 
 Motivation and scope are in [proposal.md](proposal.md). React Flow draws a [background](https://reactflow.dev/api-reference/components/background) of dots, lines or crosses with a gap of 20, and has [`snapToGrid` and `snapGrid`](https://reactflow.dev/api-reference/react-flow) for snapping while dragging. Copying and pasting is not part of its component, only of an example.
 
-Clotho already has a value for a part of a graph: the [`Document`](../../../pkg/clotho_core/document.blood) that saving and loading use.
+Clotho already has a value for a part of a graph: the [`Document`](../../../../pkg/clotho_core/document.blood) that saving and loading use.
 
 ## Goals / Non-Goals
 
