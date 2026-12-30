@@ -2,7 +2,7 @@
 
 ## Context
 
-Motivation and scope are in [proposal.md](proposal.md). What exists is the [core](../../../pkg/clotho_core/editor.blood) and the [prototype](../../../spikes/canvas/view.blood) with its [report](../../../docs/feasibility.md). From the prototype, the following still applies: placement by the bottom right corner, sharp text by laying out at the zoom level, and at most 16 edges per drawing surface ([its design](../canvas-feasibility/design.md), decisions 1 to 3).
+Motivation and scope are in [proposal.md](proposal.md). What exists is the [core](../../../pkg/clotho_core/editor.blood) and the [prototype](https://github.com/sisekipp/clotho/blob/d3a9c7e/spikes/canvas/view.blood) with its [report](../../../docs/feasibility.md). From the prototype, the following still applies: placement by the bottom right corner, sharp text by laying out at the zoom level, and at most 16 edges per drawing surface ([its design](../canvas-feasibility/design.md), decisions 1 to 3).
 
 ## Goals / Non-Goals
 
@@ -22,9 +22,9 @@ Motivation and scope are in [proposal.md](proposal.md). What exists is the [core
 ### 1. The application writes the loop over the nodes
 
 ```blood
-clotho.canvas(s.flow, mut v, area, { m => Msg.Flow(m) }) { mut v =>
+clotho.canvas(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }) { mut v =>
     for n in s.flow.editor.nodes() {
-        clotho.node(s.flow, mut v, n) { mut v, n, move look =>
+        clotho.node(s.flow, mut v, area, n, { m => Msg.Flow(m) }) { mut v, n, move look =>
             v.field("name", "Name", n.data.name, ui.FieldSpec {}) { move to => Msg.Rename { id: n.id, to: move to } }
         }
     }
@@ -43,15 +43,19 @@ Controls in nodes get their input from `ui` first. Keys reach the canvas only wh
 
 Alternative: `on_drag` for every node and handle, as in the prototype. It lacks the modifier keys, and every node would need receivers of its own.
 
+One exception: `ui` gives a press to the topmost control and does not count a node as one. A button would still react below another node. So a node that lies on top of another one gets a pane in between. The pane belongs to the canvas, reports the same coordinates, and hands the keyboard focus back. That is why `clotho.node` also needs `wrap`.
+
 Mouse movements produce a message only during a gesture. Otherwise every movement would trigger a new frame.
 
 ### 3. `Flow<N, E>` holds the core and the gesture
 
-`Flow` consists of the public `editor` and private state: the gesture in progress, the zoom level of the text, colors, view-only mode. `flow.update(msg, cmds, link)` handles a message and returns what has changed. The timer for sharp text runs through `Cmds.scope`, so that the application does not have to know about it.
+`Flow` consists of the public `editor`, `colors`, `corner` and `view_only`, and private state: the gesture in progress and the zoom level of the text. `flow.update(msg, cmds, wrap, link)` handles a message and returns what has changed: nothing, the view, the selection or the graph. `wrap` turns a message of Clotho into one of the application, so the timer for sharp text needs no code there.
 
-Dragging uses the core's grouping: `begin` when the click limit is exceeded, `commit` on letting go, `cancel` on Escape. New positions are always calculated from the starting positions, so that rounding errors do not add up.
+A drag does not touch the graph until the user lets go. Until then, `Flow` holds the dragged ids and the distance, and drawing adds the distance. Letting go moves the nodes in one group of the core. New positions are always calculated from the starting positions, so that rounding errors do not add up.
 
-If the application changes the graph during a gesture, for example because of a message from the network, Clotho checks on every movement whether the nodes involved still exist, and cancels otherwise.
+Alternative, planned at first: open a group with `begin` when the drag starts and `cancel` it on Escape. But a group takes in everything that changes while it is open. If a message from the network renames a node during the drag, canceling the drag would silently undo that as well.
+
+If the application removes a node that a gesture is about, the next movement of the mouse cancels the gesture.
 
 ### 4. One function for the rule and the data of an edge
 
@@ -69,7 +73,7 @@ For a click, Clotho first checks the bounding box and then approximates the curv
 
 ### 7. Speed in Chrome
 
-The order is: measure undisturbed, record GPU time, then change. A known starting point is that the [browser adapter](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/ui/web/js/host.js) draws twice per wheel event. In our own startup file, several events can be combined into one per frame without changing `ui`. A second option is caching unchanged nodes with `begin_memo`.
+The order is: measure undisturbed, record GPU time, then change. A known starting point is that the [browser adapter](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/ui/web/js/host.js) draws twice per wheel event. Our own startup file combines all wheel events of a frame and hands them on as one pointer movement, so that the adapter draws once, without changing `ui`. A second option is caching unchanged nodes with `begin_memo`.
 
 If the target is still missed, the report names the cause, and the project owner decides whether an issue at Blood or an adjusted target is the next step.
 
@@ -88,7 +92,7 @@ Run with Blood 0.0.26 on Linux without a window in a throwaway package, with one
 
 Only read in the source code: modifier keys in `on_input`, `Cmds.scope`, `begin_memo`.
 
-Not yet tested: two canvases in one window, the keyboard in a real browser, and the frame time with custom node content.
+At the time of planning, two canvases in one window, the keyboard in a real browser and the frame time with custom content were still untested. The results are in [docs/canvas.md](../../../docs/canvas.md).
 
 ## Risks / Trade-offs
 

@@ -10,6 +10,8 @@ pub struct Flow<N, E> {
     /// Allows panning, zooming and selecting, but no change to the graph.
     pub view_only: bool
     priv gesture: Gesture
+    /// The node whose pane took the press of this gesture, see [[node]]. It keeps the pane until the end.
+    priv through: Option<clotho_core.NodeId>
     /// While zooming, the zoom that node content is laid out at. It lags behind, so that `ui` does not
     /// have to draw every glyph again for each frame.
     priv held_zoom: Option<f32>
@@ -21,7 +23,7 @@ pub struct Flow<N, E> {
 @derive(Copy, Eq, Show)
 pub enum Msg {
     /// The left button went down. `add` extends the selection, `area` starts a selection rectangle.
-    Down { at: clotho_core.Point, add: bool, area: bool }
+    Down { at: clotho_core.Point, add: bool, area: bool, through: Option<Through> }
     Move { at: clotho_core.Point }
     Up { at: clotho_core.Point }
     /// Ends the gesture as if it had never begun.
@@ -34,6 +36,10 @@ pub enum Msg {
     /// A moment has passed since zoom step `seq`.
     Rest { seq: u64 }
 }
+
+/// A press on a node that covers another one.
+@derive(Copy, Eq, Show)
+pub struct Through { priv node: clotho_core.NodeId, priv canvas: ui.Id }
 
 /// What an input changed. Each one covers those before it: `Graph` may come with a new selection.
 @derive(Copy, Eq, Ord, Show)
@@ -73,6 +79,7 @@ pub fn Flow.new<N, E>(theme: ui.Theme) -> Flow<N, E> {
         corner: 8.0
         view_only: false
         gesture: .Idle
+        through: .None
         held_zoom: .None
         zoom_seq: 0
     }
@@ -89,6 +96,8 @@ pub fn Flow.update<M, N, E>(
 ) -> Change {
     let seq = f.zoom_seq
     let change = step(mut f, msg, link)
+    // The press took the keyboard to the pane, which will not last. Bring it to the canvas.
+    if msg is .Down { through: .Some(t), .. } { cmds.focus(t.canvas) }
     if f.zoom_seq != seq { cmds.after(std.time.millis(REST_MS), wrap(Msg.Rest { seq: f.zoom_seq })) }
     change
 }
@@ -98,11 +107,16 @@ pub fn Flow.busy<N, E>(f: Flow<N, E>) -> bool { !(f.gesture is .Idle) }
 
 /// Where a node shows in view points, including a drag in progress.
 pub fn Flow.node_rect<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> clotho_core.Rect {
+    f.editor.viewport.rect_to_view(world_rect(f, n))
+}
+
+/// As [[Flow.node_rect]], in world units.
+priv fn world_rect<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> clotho_core.Rect {
     let r = n.rect()
     if f.gesture is .Drag { nodes, by, .. } {
-        if holds(nodes, n.id) { r = .{ x: r.x + by.x, y: r.y + by.y, ..r } }
+        if holds(nodes, n.id) { return .{ x: r.x + by.x, y: r.y + by.y, ..r } }
     }
-    f.editor.viewport.rect_to_view(r)
+    r
 }
 
 /// Ids come in the order of the graph, so the list is sorted.
@@ -139,8 +153,9 @@ priv fn more(a: Change, b: Change) -> Change { if a < b { b } else { a } }
 
 priv fn step<N, E>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>) -> Change {
     match msg {
-        .Down { at, add, area } => {
+        .Down { at, add, area, through } => {
             let change = cancel(mut f)
+            f.through = if through is .Some(t) { .Some(t.node) } else { .None }
             let hit = hit(f, at)
             f.gesture = .Pressed { at, hit, add, area }
             change
@@ -152,6 +167,7 @@ priv fn step<N, E>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clot
         .Up { at } => {
             let begun = begin(mut f, at)
             let moved = follow(mut f, at, link)
+            f.through = .None
             more(more(begun, moved), finish(mut f, link))
         }
         .Cancel => cancel(mut f)

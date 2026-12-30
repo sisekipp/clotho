@@ -11,7 +11,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let area = clotho_core.Size { w: v.width(), h: v.height() }
     clotho.canvas(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }) { mut v =>
         for n in s.flow.editor.nodes() {
-            clotho.node(s.flow, mut v, area, n) { mut v, n, move look => card(mut v, n, look) }
+            clotho.node(s.flow, mut v, area, n, { m => Msg.Flow(m) }) { mut v, n, move look => card(mut v, n, look) }
         }
     }
 }

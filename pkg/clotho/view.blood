@@ -28,16 +28,19 @@ pub fn canvas<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: clotho_
     overlay(f, mut v, area)
     v.end(move root)
     v.on_input_masked(wanted(f)) { move ev =>
-        match read(f, ev) { .Some(m) => .Send(wrap(m)), .None => .Pass }
+        match read(f, ev, .None) { .Some(m) => .Send(wrap(m)), .None => .Pass }
     }
 }
 
 /// One node of the canvas, with whatever `body` draws in a box of the node's size. Draws nothing if the
-/// node is outside of `area`, the size given to [[canvas]].
+/// node is outside of `area`. Give it the same `area` and `wrap` as the [[canvas]].
 @inline
-pub fn node<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
+pub fn node<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
     let r = f.node_rect(n)
     if r.x + r.w <= 0.0 || r.y + r.h <= 0.0 || r.x >= area.w || r.y >= area.h { return }
+    if f.through == .Some(n.id) || covers(f, n) {
+        pane(f, mut v, area, n.id, r, wrap)
+    }
     let zoom = f.editor.viewport.zoom()
     let q = content_zoom(f)
     let slot = v.open_row_ix(n.id.to_u64(), hung(r.x + r.w, r.y + r.h))
@@ -51,6 +54,41 @@ pub fn node<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n
     body(mut v, n, move Look { selected, zoom, q })
     v.end(move content)
     trim(f, mut v, n, q, selected)
+}
+
+/// `ui` gives a press to the topmost control, and a box is none. So that a button or field below this
+/// node does not react through it, a pane that belongs to the canvas goes in between. It is as large as
+/// the canvas, to report the same coordinates, and cut to the node.
+@inline
+priv fn pane<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, id: clotho_core.NodeId, r: clotho_core.Rect, wrap: |Msg| -> M) {
+    let through = Through { node: id, canvas: v.scope_id() }
+    let slot = v.open_row_at("pane", id.to_u64(), hung(r.x + r.w, r.y + r.h))
+    defer v.end(move slot)
+    let cut = v.style(ui.Style { clip_children: true })
+    let window = v.open_stack("cut", ui.Box { style: cut, w: .Fixed(r.w), h: .Fixed(r.h) })
+    defer v.end(move window)
+    let inner = v.open_row("inner", hung(area.w - r.x, area.h - r.y))
+    defer v.end(move inner)
+    v.rect("all", ui.Box { w: .Fixed(area.w), h: .Fixed(area.h) })
+    v.on_input_masked(wanted(f)) { move ev =>
+        match read(f, ev, .Some(through)) { .Some(m) => .Send(wrap(m)), .None => .Pass }
+    }
+}
+
+/// Whether the node lies on top of another one. Runs for every visible node against all below it, so
+/// it stays in world units and looks up only near nodes in the drag.
+priv fn covers<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> bool {
+    let r = world_rect(f, n)
+    let near = r
+    if f.gesture is .Drag { by, .. } {
+        let (dx, dy) = (std.f32.abs(by.x), std.f32.abs(by.y))
+        near = .{ x: r.x - dx, y: r.y - dy, w: r.w + dx * 2.0, h: r.h + dy * 2.0 }
+    }
+    for below in f.editor.nodes() {
+        if below.id == n.id { return false }
+        if near.touches(below.rect()) && r.touches(world_rect(f, below)) { return true }
+    }
+    false
 }
 
 /// A box that ends at `right` and `bottom` and pushes what is in it into that corner, where it may
@@ -143,12 +181,12 @@ priv fn wanted<N, E>(f: Flow<N, E>) -> ui.InputMask {
 }
 
 /// What an input means for the canvas, or `None` if it is not for the canvas.
-priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent) -> Option<Msg> {
+priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent, through: Option<Through>) -> Option<Msg> {
     let at = clotho_core.Point { x: ev.x, y: ev.y }
     // `ui` reports Ctrl as `cmd` outside of macOS.
     let cmd = ev.mods.cmd
     match ev.kind {
-        .Down { button, .. } => if button == .Left { .Some(.Down { at, add: cmd, area: ev.mods.shift }) } else { .None }
+        .Down { button, .. } => if button == .Left { .Some(.Down { at, add: cmd, area: ev.mods.shift, through }) } else { .None }
         .Move => .Some(.Move { at })
         .Up { button } => if button == .Left { .Some(.Up { at }) } else { .None }
         .Cancel => .Some(.Cancel)

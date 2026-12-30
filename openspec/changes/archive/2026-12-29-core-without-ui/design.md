@@ -2,7 +2,7 @@
 
 ## Context
 
-The starting point is the prototype in [`spikes/canvas/model.blood`](../../../../spikes/canvas/model.blood) and the [feasibility report](../../../../docs/feasibility.md). Motivation and scope are in [proposal.md](proposal.md), the behavior is in the specs.
+The starting point is the prototype in [`spikes/canvas/model.blood`](https://github.com/sisekipp/clotho/blob/d3a9c7e/spikes/canvas/model.blood) and the [feasibility report](../../../../docs/feasibility.md). Motivation and scope are in [proposal.md](proposal.md), the behavior is in the specs.
 
 Blood is pinned to 0.0.26. Links to Blood point at the commit of that version.
 
@@ -23,7 +23,7 @@ Blood is pinned to 0.0.26. Links to Blood point at the commit of that version.
 
 ### 1. A package of its own, `clotho_core`; the interface follows as `clotho`
 
-`pkg/clotho_core` depends only on the standard library and asks for no capabilities (`caps: []`). `ui` contains native code and requires `allow_ffi` from everyone who uses it, as [`spikes/canvas/package.blood`](../../../../spikes/canvas/package.blood) shows. Someone who only needs the graph should not have to allow that.
+`pkg/clotho_core` depends only on the standard library and asks for no capabilities (`caps: []`). `ui` contains native code and requires `allow_ffi` from everyone who uses it, as [`spikes/canvas/package.blood`](https://github.com/sisekipp/clotho/blob/d3a9c7e/spikes/canvas/package.blood) shows. Someone who only needs the graph should not have to allow that.
 
 The names follow React Flow: most people add [`@xyflow/react`](https://github.com/xyflow/xyflow/blob/main/packages/react/package.json), which brings the core [`@xyflow/system`](https://github.com/xyflow/xyflow/tree/main/packages/system) along. That is why the package with the interface gets the short name. Unlike theirs, our core contains nothing tied to a browser and may be used on its own.
 

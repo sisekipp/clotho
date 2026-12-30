@@ -90,18 +90,43 @@ window.addEventListener('wheel', e => {
   wheel.at = [e.clientX, e.clientY]
 }, { capture: true, passive: false })
 
-// The host draws text fields as HTML inputs of one font size. Let their text grow with the zoom, in the
-// proportions that `content` in app.blood uses.
-new MutationObserver(changes => {
-  for (const { target } of changes) {
-    const height = target.tagName === 'INPUT' && parseFloat(target.style.height)
-    if (height && target.dataset.height !== `${height}`) {
-      target.dataset.height = height
-      target.style.fontSize = `${height * 14 / 32}px`
-      target.style.padding = `0 ${height * 8 / 32}px`
-    }
+// The host draws text fields as HTML inputs on top of everything, with one font size. Let their text grow
+// with the zoom, in the proportions that `content` in app.blood uses, and cut away what other nodes cover.
+const access = document.getElementById('access')
+function box(node) {
+  const [x, y] = node.style.transform.match(/-?[\d.]+(?=px)/g)?.map(Number) ?? [0, 0]
+  return { x, y, r: x + parseFloat(node.style.width), b: y + parseFloat(node.style.height) }
+}
+// The part of `a` outside of all `covers`, as a CSS shape, or '' if nothing is covered.
+function uncovered(a, covers) {
+  const hit = covers.filter(c => c.x < a.r && c.r > a.x && c.y < a.b && c.b > a.y)
+  if (!hit.length) return ''
+  const cuts = (lo, hi, all) => [...new Set([lo, ...all.filter(v => v > lo && v < hi), hi])].sort((p, q) => p - q)
+  const xs = cuts(a.x, a.r, hit.flatMap(c => [c.x, c.r])), ys = cuts(a.y, a.b, hit.flatMap(c => [c.y, c.b]))
+  let path = 'M0 0'
+  for (let i = 1; i < xs.length; i++) for (let j = 1; j < ys.length; j++) {
+    const [l, t, r, b] = [xs[i - 1], ys[j - 1], xs[i], ys[j]]
+    if (!hit.some(c => c.x <= l && c.r >= r && c.y <= t && c.b >= b)) path += `M${l - a.x} ${t - a.y}H${r - a.x}V${b - a.y}H${l - a.x}Z`
   }
-}).observe(document.getElementById('access'), { subtree: true, attributes: true, attributeFilter: ['style'] })
+  return `path("${path}")`
+}
+const observer = new MutationObserver(() => {
+  if (!access.querySelector('input')) return
+  // Controls are in drawing order: whatever comes later is on top.
+  const covers = []
+  for (const node of [...access.children].reverse()) {
+    const at = box(node)
+    if (node.tagName === 'INPUT') {
+      const height = at.b - at.y
+      node.style.fontSize = `${height * 14 / 32}px`
+      node.style.padding = `0 ${height * 8 / 32}px`
+      node.style.clipPath = uncovered(at, covers)
+    }
+    covers.push(at)
+  }
+  observer.takeRecords() // our own changes
+})
+observer.observe(access, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
 
 await import('./host.js')
 if (params.has('bench')) (await import('./bench.js')).run(surface)

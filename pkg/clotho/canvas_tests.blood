@@ -52,10 +52,10 @@ fn draw(s: App, mut v: ui.View<AppMsg>) {
     v.row("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.button_box("side", "Side", .Fixed(SIDE), .Fill, ui.StyleId.none(), AppMsg.Side)
         canvas(s.a, mut v, "a", AREA, { m => AppMsg.A(m) }) { mut v =>
-            for n in s.a.editor.nodes() { node(s.a, mut v, AREA, n) { mut v, n, move look => body(mut v, n, look) } }
+            for n in s.a.editor.nodes() { node(s.a, mut v, AREA, n, { m => AppMsg.A(m) }) { mut v, n, move look => body(mut v, n, look) } }
         }
         canvas(s.b, mut v, "b", AREA, { m => AppMsg.B(m) }) { mut v =>
-            for n in s.b.editor.nodes() { node(s.b, mut v, AREA, n) { mut v, n, move look => body(mut v, n, look) } }
+            for n in s.b.editor.nodes() { node(s.b, mut v, AREA, n, { m => AppMsg.B(m) }) { mut v, n, move look => body(mut v, n, look) } }
         }
     }
 }
@@ -589,4 +589,40 @@ test "zooming in the middle of a drag keeps the node under the pointer" {
     assert zoom > 1.4 && close((210.0 - d.x) / zoom, 50.0) && close((210.0 - d.y) / zoom, 50.0)
     r.up(210.0, 210.0)
     assert is_at(r.drawn(a), d.x, d.y, d.w, d.h)
+}
+
+test "a covered button does not react, the node above it does" {
+    let r = Rig.new()
+    let below = r.add(100.0, 100.0, .Button)?
+    let .Some(b) = r.w.rect_of(node_key(below).child("content").child("go")) else { assert false; return }
+    let (x, y) = (b.x - SIDE + b.w * 0.5, b.y + b.h * 0.5)
+    let above = r.add(x - 50.0, y - 50.0, .Plain)?
+    r.click(x, y, 0)
+    assert r.s.pressed.is_empty() && r.s.a.editor.is_node_selected(above)
+    r.drag(x, y, x + 30.0, y, 0)
+    assert r.at(above).0 == x - 20.0 && r.at(below).0 == 100.0
+    // Dragged away from what it covered, it goes on following, and the keyboard stays with the canvas.
+    r.drag(x, y, x + 300.0, y + 200.0, 0)
+    assert r.at(above).0 == x + 280.0
+    r.drag(x + 300.0, y + 200.0, x, y, 0)
+    r.click(x, y, 0)
+    r.key(DELETE, 0)
+    assert r.s.a.editor.nodes().len() == 1
+    r.key(KEY_Z, CMD)
+    assert r.s.a.editor.nodes().len() == 2
+}
+
+test "a button on top of another node works" {
+    let r = Rig.new()
+    let _ = r.add(100.0, 100.0, .Button)?
+    let above = r.add(120.0, 110.0, .Button)?
+    let .Some(b) = r.w.rect_of(node_key(above).child("content").child("go")) else { assert false; return }
+    r.click(b.x - SIDE + b.w * 0.5, b.y + b.h * 0.5, 0)
+    assert r.s.pressed.len() == 1 && r.s.pressed[0] == above
+    // The wheel over the upper node still zooms around the pointer.
+    let at = clotho_core.Point { x: 200.0, y: 150.0 }
+    let before = r.s.a.editor.viewport.to_world(at)
+    r.wheel(at.x, at.y, -100.0)
+    let after = r.s.a.editor.viewport.to_world(at)
+    assert close(before.x, after.x) && close(before.y, after.y) && r.s.a.editor.viewport.zoom() > 1.4
 }
