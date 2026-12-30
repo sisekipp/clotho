@@ -76,25 +76,8 @@ pub fn Editor.load<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>) fails { 
 
 /// As [[Editor.load]], if `rule` agrees to every edge. See [[Editor.check_link_if]].
 pub fn Editor.load_if<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>, rule: (Node<N>, Handle, Node<N>, Handle) -> bool) fails { BadDocument } {
-    let Document { format, next_id, view: seen, nodes, edges } = move doc
-    if format > FORMAT { fail BadDocument.Newer { format } }
-    if !(valid_point(Point { x: seen.x, y: seen.y }) && std.f32.is_finite(seen.zoom) && seen.zoom > 0.0) { fail BadDocument.View }
-    // The editor finds everything by binary search.
-    nodes.sort_by_key { n => n.id.raw }
-    edges.sort_by_key { x => x.id.raw }
-    let after = std.num.max(check_ids(nodes, { n => n.id.raw })?, check_ids(edges, { x => x.id.raw })?) + 1
-    if next_id > LAST_ID + 1 { fail BadDocument.Id { id: next_id } }
-    for n in nodes {
-        check_geometry(n.at, n.size) catch { why => fail BadDocument.Node { id: n.id, why } }
-        check_handles(n.handles) catch { why => fail BadDocument.Node { id: n.id, why } }
-    }
-    let known = Map.new<(Port, Port), EdgeId>()
-    for x in edges {
-        let (a, from, b, to) = ends(nodes, e.self_links, x.from, x.to) catch { why => fail BadDocument.Edge { id: x.id, why } }
-        if known.get_cloned((x.from, x.to)) is .Some(edge) { fail BadDocument.Edge { id: x.id, why: .Exists { edge } } }
-        known.insert((x.from, x.to), x.id)
-        if !rule(nodes[a], from, nodes[b], to) { fail BadDocument.Edge { id: x.id, why: .Refused } }
-    }
+    let after = check_document(mut doc, e.self_links, rule)?
+    let Document { next_id, view: seen, nodes, edges, .. } = move doc
     e.nodes = move nodes
     e.edges = move edges
     e.next_id = std.num.max(next_id, after)
@@ -103,6 +86,30 @@ pub fn Editor.load_if<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>, rule:
     let limit = e.history.limit
     e.history = new_history<N, E>()
     e.history.limit = limit
+}
+
+/// Sorts nodes and edges by id, because the editor finds everything by binary search, and checks that the
+/// document is a valid graph. Returns an id above all that are in it.
+priv fn check_document<N, E>(mut doc: Document<N, E>, self_links: bool, rule: (Node<N>, Handle, Node<N>, Handle) -> bool) -> u64 fails { BadDocument } {
+    if doc.format > FORMAT { fail BadDocument.Newer { format: doc.format } }
+    let seen = doc.view
+    if !(valid_point(Point { x: seen.x, y: seen.y }) && std.f32.is_finite(seen.zoom) && seen.zoom > 0.0) { fail BadDocument.View }
+    doc.nodes.sort_by_key { n => n.id.raw }
+    doc.edges.sort_by_key { x => x.id.raw }
+    let after = std.num.max(check_ids(doc.nodes, { n => n.id.raw })?, check_ids(doc.edges, { x => x.id.raw })?) + 1
+    if doc.next_id > LAST_ID + 1 { fail BadDocument.Id { id: doc.next_id } }
+    for n in doc.nodes {
+        check_geometry(n.at, n.size) catch { why => fail BadDocument.Node { id: n.id, why } }
+        check_handles(n.handles) catch { why => fail BadDocument.Node { id: n.id, why } }
+    }
+    let known = Map.new<(Port, Port), EdgeId>()
+    for x in doc.edges {
+        let (a, from, b, to) = ends(doc.nodes, self_links, x.from, x.to) catch { why => fail BadDocument.Edge { id: x.id, why } }
+        if known.get_cloned((x.from, x.to)) is .Some(edge) { fail BadDocument.Edge { id: x.id, why: .Exists { edge } } }
+        known.insert((x.from, x.to), x.id)
+        if !rule(doc.nodes[a], from, doc.nodes[b], to) { fail BadDocument.Edge { id: x.id, why: .Refused } }
+    }
+    after
 }
 
 /// Checks the ids of a sorted list and returns the highest, or 0 if the list is empty.

@@ -9,6 +9,8 @@ pub struct Flow<N, E> {
     pub corner: f32
     /// Allows panning, zooming and selecting, but no change to the graph.
     pub view_only: bool
+    /// Dots or lines behind the graph, and what nodes snap to. None at first.
+    pub grid: Option<Grid>
     priv gesture: Gesture
     /// The node whose pane took the press of this gesture, see [[node]]. It keeps the pane until the end.
     priv through: Option<clotho_core.NodeId>
@@ -17,6 +19,9 @@ pub struct Flow<N, E> {
     priv held_zoom: Option<f32>
     /// Counts zoom steps, so that only the timer of the last one sharpens the text.
     priv zoom_seq: u64
+    /// What the user copied last, and how often it has been pasted.
+    priv copied: Option<clotho_core.Document<N, E>>
+    priv pastes: u32
 }
 
 /// What the canvas asks your program to pass on to [[Flow.update]].
@@ -30,6 +35,10 @@ pub enum Msg {
     Cancel
     Wheel { at: clotho_core.Point, dy: f32 }
     Delete
+    Copy
+    Cut
+    /// `area` is the size of the canvas.
+    Paste { area: clotho_core.Size }
     Undo
     Redo
     SelectAll
@@ -67,9 +76,10 @@ priv enum Gesture {
     Pressed { at: clotho_core.Point, hit: Hit, add: bool, area: bool }
     /// Holds the world point `anchor` under the pointer.
     Pan { anchor: clotho_core.Point }
-    /// Moves `nodes` by `by` world units. The graph changes only when the user lets go, so that
-    /// canceling has nothing to repair and the program may change the graph in the meantime.
-    Drag { nodes: Vec<clotho_core.NodeId>, anchor: clotho_core.Point, by: clotho_core.Point, before: Vec<clotho_core.NodeId>, before_edges: Vec<clotho_core.EdgeId> }
+    /// Moves `nodes` by `by` world units, `lead` being the one that was pressed. The graph changes only when
+    /// the user lets go, so that canceling has nothing to repair and the program may change the graph in the
+    /// meantime.
+    Drag { lead: clotho_core.NodeId, nodes: Vec<clotho_core.NodeId>, anchor: clotho_core.Point, by: clotho_core.Point, before: Vec<clotho_core.NodeId>, before_edges: Vec<clotho_core.EdgeId> }
     Connect { from: clotho_core.Port, kind: clotho_core.HandleKind, at: clotho_core.Point, to: Option<clotho_core.Port>, allowed: bool }
     /// A selection rectangle between the world point `anchor` and the view point `at`.
     Area { anchor: clotho_core.Point, at: clotho_core.Point }
@@ -95,6 +105,9 @@ pub fn Flow.new<N, E>(theme: ui.Theme) -> Flow<N, E> {
         through: .None
         held_zoom: .None
         zoom_seq: 0
+        grid: .None
+        copied: .None
+        pastes: 0
     }
 }
 
@@ -103,7 +116,7 @@ pub fn Flow.new<N, E>(theme: ui.Theme) -> Flow<N, E> {
 /// of a possible edge and returns the data of the edge, or `None` to refuse it. It is called often
 /// while the user connects, so it must not change anything.
 @inline
-pub fn Flow.update<M, N, E>(
+pub fn Flow.update<M, N: std.Clone, E: std.Clone>(
     mut f: Flow<N, E>, msg: Msg, mut cmds: ui.Cmds<M>, wrap: |Msg| -> M,
     link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>,
 ) -> Change {
@@ -165,7 +178,7 @@ priv fn port_at<N, E>(f: Flow<N, E>, p: clotho_core.Port) -> Option<(clotho_core
 
 priv fn more(a: Change, b: Change) -> Change { if a < b { b } else { a } }
 
-priv fn step<N, E>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>) -> Change {
+priv fn step<N: std.Clone, E: std.Clone>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>) -> Change {
     match msg {
         .Down { at, add, area, through } => {
             let change = cancel(mut f)
@@ -210,6 +223,9 @@ priv fn step<N, E>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clot
         }
         .Rest { seq } => { if seq == f.zoom_seq { f.held_zoom = .None }; .Nothing }
         .Delete => if locked(f) || !f.editor.remove_selected() { .Nothing } else { .Graph }
+        .Copy => { let _ = copy(mut f); .Nothing }
+        .Cut => if locked(f) || !copy(mut f) || !f.editor.remove_selected() { .Nothing } else { .Graph }
+        .Paste { area } => if locked(f) { .Nothing } else { paste(mut f, area) }
         .Undo => if locked(f) || !f.editor.undo() { .Nothing } else { .Graph }
         .Redo => if locked(f) || !f.editor.redo() { .Nothing } else { .Graph }
         .SelectAll => if f.busy() { .Nothing } else { f.editor.select_all(); .Selection }
@@ -246,7 +262,7 @@ priv fn begin<N, E>(mut f: Flow<N, E>, to: clotho_core.Point) -> Change {
                 change = .Selection
             }
             let nodes = f.editor.selected_nodes()
-            f.gesture = .Drag { nodes: move nodes, anchor, by: .{ x: 0.0, y: 0.0 }, before: move before, before_edges: move before_edges }
+            f.gesture = .Drag { lead: id, nodes: move nodes, anchor, by: .{ x: 0.0, y: 0.0 }, before: move before, before_edges: move before_edges }
             change
         }
         _ => { f.gesture = if area { .Area { anchor, at } } else { .Pan { anchor } }; .Nothing }
@@ -277,9 +293,13 @@ priv fn follow<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, link: (clotho_cor
             f.editor.viewport = new
             .Pan { anchor }
         }
-        .Drag { nodes, anchor, before, before_edges, .. } => {
+        .Drag { lead, nodes, anchor, before, before_edges, .. } => {
             let by = clotho_core.Point { x: here.x - anchor.x, y: here.y - anchor.y }
-            .Drag { nodes: move nodes, anchor, by, before: move before, before_edges: move before_edges }
+            if f.editor.node(lead) is .Some(n) {
+                let to = f.snapped(.{ x: n.at.x + by.x, y: n.at.y + by.y })
+                by = .{ x: to.x - n.at.x, y: to.y - n.at.y }
+            }
+            .Drag { lead, nodes: move nodes, anchor, by, before: move before, before_edges: move before_edges }
         }
         .Area { anchor, .. } => .Area { anchor, at }
         other => move other
@@ -312,7 +332,7 @@ priv fn finish<N, E>(mut f: Flow<N, E>, link: (clotho_core.Node<N>, clotho_core.
             let _ = f.editor.connect(a, b, move data) catch { _ => return .Nothing }
             .Graph
         }
-        .Drag { nodes, by, .. } => {
+        .Drag { lead, nodes, by, .. } => {
             if by.x == 0.0 && by.y == 0.0 { return .Nothing }
             // Inside a group of the program, the drag becomes part of that group.
             let own = !f.editor.in_group()
@@ -320,6 +340,8 @@ priv fn finish<N, E>(mut f: Flow<N, E>, link: (clotho_core.Node<N>, clotho_core.
             for id in nodes {
                 let .Some(n) = f.editor.node(id) else { continue }
                 let to = clotho_core.Point { x: n.at.x + by.x, y: n.at.y + by.y }
+                // Exactly on the grid, without the rounding error of adding the difference.
+                if id == lead { to = f.snapped(to) }
                 f.editor.move_node(id, to) catch { _ => {} }
             }
             if own { let _ = f.editor.commit() }

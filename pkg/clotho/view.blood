@@ -23,12 +23,13 @@ pub fn Look.px(l: Look, size: f32) -> f32 { size * l.q }
 pub fn canvas<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: clotho_core.Size, wrap: |Msg| -> M, body: |mut ui.View<M>| -> ()) {
     let back = v.style(ui.Style { bg: .Some(f.colors.background), clip_children: true })
     let root = v.open_stack(key, ui.Box { style: back, w: .Fixed(area.w), h: .Fixed(area.h) })
+    draw_grid(f, mut v, area)
     edges(f, mut v, area)
     body(mut v)
     overlay(f, mut v, area)
     v.end(move root)
     v.on_input_masked(wanted(f)) { move ev =>
-        match read(f, ev, .None) { .Some(m) => .Send(wrap(m)), .None => .Pass }
+        match read(f, ev, area, .None) { .Some(m) => .Send(wrap(m)), .None => .Pass }
     }
 }
 
@@ -71,7 +72,7 @@ priv fn pane<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clot
     defer v.end(move inner)
     v.rect("all", ui.Box { w: .Fixed(area.w), h: .Fixed(area.h) })
     v.on_input_masked(wanted(f)) { move ev =>
-        match read(f, ev, .Some(through)) { .Some(m) => .Send(wrap(m)), .None => .Pass }
+        match read(f, ev, area, .Some(through)) { .Some(m) => .Send(wrap(m)), .None => .Pass }
     }
 }
 
@@ -181,7 +182,7 @@ priv fn wanted<N, E>(f: Flow<N, E>) -> ui.InputMask {
 }
 
 /// What an input means for the canvas, or `None` if it is not for the canvas.
-priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent, through: Option<Through>) -> Option<Msg> {
+priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent, area: clotho_core.Size, through: Option<Through>) -> Option<Msg> {
     let at = clotho_core.Point { x: ev.x, y: ev.y }
     // `ui` reports Ctrl as `cmd` outside of macOS.
     let cmd = ev.mods.cmd
@@ -196,6 +197,9 @@ priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent, through: Option<Through>) -
             .Backspace | .Delete => .Some(.Delete)
             .Char { ch } if cmd => match ch {
                 'a' | 'A' => .Some(.SelectAll)
+                'c' | 'C' => .Some(.Copy)
+                'x' | 'X' => .Some(.Cut)
+                'v' | 'V' => .Some(.Paste { area })
                 'z' | 'Z' => .Some(if ev.mods.shift || ch == 'Z' { .Redo } else { .Undo })
                 _ => .None
             }

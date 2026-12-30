@@ -1,0 +1,77 @@
+/// The grid behind the graph, and snapping to it.
+namespace clotho
+
+/// Set it as [[Flow.grid]]. What one sees and what nodes snap to is always the same grid.
+@derive(Copy, Eq, Show)
+pub struct Grid {
+    /// Between two dots or lines, in world units. A grid whose gap is not above zero has no effect.
+    pub gap: f32 = 20.0
+    pub look: GridLook = .Dots
+    /// Whether nodes that the user drags snap to the grid with their top left corner.
+    pub snap: bool = true
+}
+
+@derive(Copy, Eq, Show)
+pub enum GridLook { Dots, Lines, Hidden }
+
+/// When zooming out, every second row and column is left out until they are this far apart, in view points.
+priv const CLOSEST: f32 = 12.0
+priv const DOT: f32 = 1.5
+/// Lines cover far more than dots, so they get less of the color.
+priv const LINE_INK: f32 = 0.35
+
+/// The grid, unless there is none or its gap makes no sense.
+priv fn grid_of<N, E>(f: Flow<N, E>) -> Option<Grid> {
+    let .Some(g) = f.grid else { return .None }
+    if g.gap > 0.0 && std.f32.is_finite(g.gap) { .Some(g) } else { .None }
+}
+
+/// The grid point nearest to `p`, or `p` itself if nodes do not snap. For placing new nodes.
+pub fn Flow.snapped<N, E>(f: Flow<N, E>, p: clotho_core.Point) -> clotho_core.Point {
+    let .Some(g) = grid_of(f) else { return p }
+    if !g.snap { return p }
+    .{ x: nearest(p.x, g.gap), y: nearest(p.y, g.gap) }
+}
+
+/// Adding zero turns -0 into 0.
+priv fn nearest(x: f32, gap: f32) -> f32 { std.f32.floor(x / gap + 0.5) * gap + 0.0 }
+
+/// Where rows or columns show: the first one, at or before 0, and their distance.
+priv fn rows(offset: f32, gap: f32, zoom: f32) -> (f32, f32) {
+    let step = gap * zoom
+    while step < CLOSEST { step *= 2.0 }
+    (offset - std.f32.ceil(offset / step) * step, step)
+}
+
+/// A row of dots is one line with dashes as long as it is thick, because a window can show thousands.
+priv fn draw_grid<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size) {
+    let .Some(g) = grid_of(f) else { return }
+    if g.look == .Hidden { return }
+    let view = f.editor.viewport
+    let (x0, step) = rows(view.offset().x, g.gap, view.zoom())
+    let (y0, _) = rows(view.offset().y, g.gap, view.zoom())
+    let lines: Vec<(clotho_core.Point, clotho_core.Point)> = []
+    let from = if g.look == .Dots { x0 - DOT * 0.5 } else { 0.0 }
+    for i in 0..count(y0, step, area.h) {
+        let y = y0 + i.to_f32() * step
+        lines.push((.{ x: from, y }, .{ x: area.w, y }))
+    }
+    if g.look == .Lines {
+        for i in 0..count(x0, step, area.w) {
+            let x = x0 + i.to_f32() * step
+            lines.push((.{ x, y: 0.0 }, .{ x, y: area.h }))
+        }
+    }
+    let style = if g.look == .Lines { stroke(f.colors.grid.scale_alpha(LINE_INK), 1.0) }
+        else { ui.canvas.StrokeStyle { dash_period: step, dash_duty: DOT / step, caps: ui.CAP_DASH, ..stroke(f.colors.grid, DOT) } }
+    for i in 0..(lines.len() + SHEET - 1) / SHEET {
+        v.stack_at("grid", i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.canvas_static("sheet", ui.Size { w: area.w, h: area.h }) { mut c =>
+                for j in i * SHEET..std.num.min((i + 1) * SHEET, lines.len()) { c.line(pt(lines[j].0), pt(lines[j].1), style) }
+            }
+        }
+    }
+}
+
+/// How many rows or columns start before `length`.
+priv fn count(first: f32, step: f32, length: f32) -> u64 { if length <= first { 0 } else { std.f32.ceil((length - first) / step).to_u64() } }

@@ -1,0 +1,88 @@
+/// The scenarios of the spec `copy-paste` that need no canvas.
+namespace clotho_core
+
+/// `a` to `b` to `c`, with `a` and `b` selected.
+priv fn chain() -> Editor<Label, str> fails { Rejected, UnknownNode } {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let c = add(mut e, "c", 400.0)
+    let _ = e.connect(out(a), into(b), "ab")?
+    let _ = e.connect(out(b), into(c), "bc")?
+    e.select_node(a)?
+    e.select_node(b)?
+    e
+}
+
+priv fn text_of(e: Editor<Label, str>, id: NodeId) -> str {
+    if e.node(id) is .Some(n) { n.data.text.clone() } else { "" }
+}
+
+test "a copy has the selected nodes and the edges between them" {
+    let e = chain()?
+    let was = snapshot(e)
+    let doc = e.copy_selected()
+    assert doc.nodes.len() == 2 && doc.edges.len() == 1 && doc.edges[0].data == "ab"
+    assert snapshot(e) == was && e.selected_nodes().len() == 2
+    e.clear_selection()
+    e.select_edge(e.edges[0].id)?
+    assert e.copy_selected().nodes.is_empty() && e.copy_selected().edges.is_empty()
+}
+
+test "pasting adds connected copies, selects them, and is one step" {
+    let e = chain()?
+    let was = snapshot(e)
+    let steps = e.history.undo.len()
+    let ids = e.paste(e.copy_selected(), at(20.0, 30.0))?
+    assert e.nodes.len() == 5 && e.edges.len() == 3 && ids.len() == 2
+    let a = e.nodes[3]
+    assert a.id == ids[0]
+    assert a.data.text == "a" && a.at == at(20.0, 30.0) && a.size == BOX && a.handles == ports()
+    let x = e.edges[2]
+    assert x.from == out(ids[0]) && x.to == into(ids[1]) && x.data == "ab"
+    assert e.selected_nodes() == ids && e.selected_edges() == [x.id]
+    assert e.history.undo.len() == steps + 1
+    let with = snapshot(e)
+    assert e.undo() && snapshot(e) == was && e.redo() && snapshot(e) == with
+}
+
+test "a pasted node is new, also if the original is gone" {
+    let e = chain()?
+    let doc = e.copy_selected()
+    let old = e.selected_nodes()
+    let _ = e.remove_selected()
+    let ids = e.paste(move doc, at(0.0, 0.0))?
+    for id in ids { assert !old.contains(id) && e.node(id) is .Some(_) }
+    for id in old { assert e.node(id) is .None }
+}
+
+test "the ids come in the order of the document" {
+    let e = chain()?
+    let doc = e.copy_selected()
+    let first = doc.nodes[0].clone()
+    let _ = doc.nodes.remove(0)?
+    doc.nodes.push(move first)
+    let ids = e.paste(move doc, at(0.0, 0.0))?
+    assert text_of(e, ids[0]) == "b" && text_of(e, ids[1]) == "a"
+}
+
+test "a bad document or a rule that says no changes nothing" {
+    let e = chain()?
+    let was = snapshot(e)
+    let picked = e.selected_nodes()
+    let wire = e.edges[0].id
+    let next = e.next_id
+    let doc = e.copy_selected()
+    doc.edges[0].to.handle = 77
+    let why = BadDocument.View
+    let _ = e.paste(move doc, at(0.0, 0.0)) catch { w => { why = w; Vec.new<NodeId>() } }
+    assert why == .Edge { id: wire, why: .UnknownPort { port: Port { node: picked[1], handle: 77 } } }
+    let _ = e.paste_if(e.copy_selected(), at(0.0, 0.0), { (_a: Node<Label>, _x: Handle, _b: Node<Label>, _y: Handle) -> bool => false }) catch { w => { why = w; Vec.new<NodeId>() } }
+    assert why == .Edge { id: wire, why: .Refused }
+    let _ = e.paste(e.copy_selected(), at(std.f32.INFINITY, 0.0)) catch { w => { why = w; Vec.new<NodeId>() } }
+    assert why == .Node { id: picked[0], why: .Geometry }
+    assert snapshot(e) == was && e.selected_nodes() == picked && e.next_id == next
+    // Nothing to paste is no step.
+    let steps = e.history.undo.len()
+    assert e.paste(Editor.new<Label, str>().copy_selected(), at(0.0, 0.0))?.is_empty() && e.history.undo.len() == steps
+}
