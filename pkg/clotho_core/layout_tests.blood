@@ -1,0 +1,142 @@
+namespace clotho_core
+
+priv fn hub() -> Vec<Handle> { [Handle { id: 1, kind: .Target, side: .Left }, Handle { id: 2, kind: .Source, side: .Right }] }
+
+/// A graph with nodes of 100 by 40, all in one place, and these edges.
+priv fn graph(n: u64, arcs: [(u64, u64)]) -> Editor<u64, u64> fails { BadNode, Rejected } {
+    let e = Editor.new<u64, u64>()
+    for i in 0..n { let _ = e.add_node(Point { x: 7.0, y: -3.0 }, Size { w: 100.0, h: 40.0 }, hub(), i)? }
+    for a in arcs { let _ = e.connect(Port { node: e.nodes[a.0].id, handle: 2 }, Port { node: e.nodes[a.1].id, handle: 1 }, 0)? }
+    e
+}
+
+/// The smallest distance between two nodes, along the axis where they are further apart.
+priv fn closest(e: Editor<u64, u64>) -> f32 {
+    let best: f32 = 1000000.0
+    for i in 0..e.nodes.len() {
+        for j in 0..i {
+            let (a, b) = (e.nodes[i].rect(), e.nodes[j].rect())
+            let dx = std.f32.max(a.x - b.x - b.w, b.x - a.x - a.w)
+            let dy = std.f32.max(a.y - b.y - b.h, b.y - a.y - a.h)
+            best = std.f32.min(best, std.f32.max(dx, dy))
+        }
+    }
+    best
+}
+
+priv fn right_of(e: Editor<u64, u64>, a: u64, b: u64) -> bool { e.nodes[b].at.x >= e.nodes[a].at.x + e.nodes[a].size.w }
+priv fn below(e: Editor<u64, u64>, a: u64, b: u64) -> bool { e.nodes[b].at.y >= e.nodes[a].at.y + e.nodes[a].size.h }
+
+test "a chain runs in the chosen direction, and the corner stays" {
+    let e = graph(3, [(0, 1), (1, 2)])?
+    assert e.arrange(Layout {})
+    assert e.nodes[0].at == Point { x: 7.0, y: -3.0 } && e.nodes[1].at == Point { x: 187.0, y: -3.0 } && e.nodes[2].at == Point { x: 367.0, y: -3.0 }
+    assert e.arrange(Layout { direction: .Down, gap: 10.0, layer_gap: 20.0 })
+    assert e.nodes[0].at == Point { x: 7.0, y: -3.0 } && e.nodes[1].at == Point { x: 7.0, y: 57.0 } && e.nodes[2].at == Point { x: 7.0, y: 117.0 }
+}
+
+test "a shortcut does not pull a node forward, and leaves room for the edge" {
+    let e = graph(3, [(0, 1), (1, 2), (0, 2)])?
+    assert e.arrange(Layout {})
+    assert right_of(e, 0, 1) && right_of(e, 1, 2)
+    // The long edge passes beside node 1 and not through it.
+    assert e.nodes[1].at.y != e.nodes[0].at.y || e.nodes[2].at.y != e.nodes[0].at.y
+}
+
+test "a node without predecessors stands next to its successor" {
+    let e = graph(4, [(0, 1), (1, 2), (3, 2)])?
+    assert e.arrange(Layout {})
+    assert e.nodes[3].at.x == e.nodes[1].at.x
+}
+
+test "cycles, single nodes and separate parts are arranged" {
+    let e = graph(9, [(0, 1), (1, 2), (2, 0), (3, 4), (4, 3), (5, 6)])?
+    assert e.arrange(Layout {})
+    assert closest(e) >= 39.99
+    assert right_of(e, 0, 1) && right_of(e, 1, 2) && right_of(e, 3, 4) && right_of(e, 5, 6)
+    // The parts do not mix: their rectangles are apart.
+    let a = e.nodes[0].rect().union(e.nodes[1].rect()).union(e.nodes[2].rect())
+    let b = e.nodes[3].rect().union(e.nodes[4].rect())
+    assert !a.touches(b)
+}
+
+test "an avoidable crossing is avoided" {
+    // A leads to D and B to C, and a common successor keeps them in one part.
+    let e = graph(5, [(0, 3), (1, 2), (2, 4), (3, 4)])?
+    assert e.arrange(Layout {})
+    assert (e.nodes[0].at.y < e.nodes[1].at.y) == (e.nodes[3].at.y < e.nodes[2].at.y)
+}
+
+test "one step for undo, which keeps everything else, and nothing the second time" {
+    let e = graph(500, [(i, i + 1) for i in 0..499u64])?
+    e.select_node(e.nodes[3].id)?
+    let edges = e.edges.len()
+    e.history = new_history<u64, u64>()
+    assert e.arrange(Layout {})
+    assert !e.arrange(Layout {})
+    assert e.selected_nodes().len() == 1 && e.edges.len() == edges
+    assert e.undo()
+    for n in e.nodes { assert n.at == Point { x: 7.0, y: -3.0 } }
+    assert !e.can_undo()
+}
+
+test "inside a group, arranging becomes part of it" {
+    let e = graph(2, [(0, 1)])?
+    let first = e.nodes[0].id
+    e.begin()?
+    e.set_node_data(first, 9)?
+    assert e.arrange(Layout {}) && e.in_group()
+    assert e.commit() && e.undo()
+    assert e.nodes[0].data == 0 && e.nodes[1].at == Point { x: 7.0, y: -3.0 }
+}
+
+test "strange input does no harm" {
+    let e = Editor.new<u64, u64>()
+    assert !e.arrange(Layout {})
+    let _ = e.add_node(Point { x: 5.0, y: 5.0 }, Size { w: 0.0, h: 0.0 }, hub(), 0)?
+    assert !e.arrange(Layout {})
+    let e = graph(3, [(0, 1), (0, 2)])?
+    assert e.arrange(Layout { gap: 0.0 / 0.0, layer_gap: -5.0 })
+    assert closest(e) >= -0.01
+}
+
+test "random graphs: no overlap, edges go forward, never more crossings, always the same" {
+    let d = Dice { seed: 7 }
+    for round in 0..200u32 {
+        let n = d.roll(30) + 1
+        let e = Editor.new<u64, u64>()
+        for i in 0..n {
+            let size = Size { w: d.roll(200).to_f32() + 10.0, h: d.roll(150).to_f32() + 5.0 }
+            let _ = e.add_node(Point { x: d.roll(900).to_f32(), y: d.roll(900).to_f32() }, size, hub(), i)?
+        }
+        // Without cycles in the first half of the rounds.
+        for _i in 0..d.roll(45) {
+            let (a, b) = (d.roll(n), d.roll(n))
+            if round < 100 && a >= b { continue }
+            let _ = e.connect(Port { node: e.nodes[a].id, handle: 2 }, Port { node: e.nodes[b].id, handle: 1 }, 0) catch { _ => continue }
+        }
+        let how = Layout { gap: 15.0, layer_gap: 30.0, direction: if round % 2 == 0 { .Right } else { .Down } }
+        let _ = e.arrange(how)
+        assert sound(e) && closest(e) >= 14.99
+        assert !e.arrange(how)
+        if round < 100 {
+            for x in e.edges {
+                let (a, b) = (node_index(e.nodes, x.from.node) ?? 0, node_index(e.nodes, x.to.node) ?? 0)
+                assert if round % 2 == 0 { right_of(e, a, b) } else { below(e, a, b) }
+            }
+        }
+        let arcs = acyclic(n, arcs_of(e))
+        let layer = layers_of(n, arcs)
+        for a in arcs { assert layer[a.0] < layer[a.1] }
+        let (part, parts) = parts_of(n, arcs)
+        for p in 0..parts {
+            let g = part_graph([i for i in 0..n if part[i] == p], [a for a in arcs if part[a.0] == p], layer, [x.size for x in e.nodes])
+            let rank: Vec<u64> = [0 for _s in g.slots]
+            for l in g.layers { set_ranks(mut rank, l) }
+            let before = crossings(g, rank)
+            order_layers(mut g)
+            for l in g.layers { set_ranks(mut rank, l) }
+            assert crossings(g, rank) <= before
+        }
+    }
+}

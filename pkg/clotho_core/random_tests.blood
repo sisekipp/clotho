@@ -1,10 +1,10 @@
 /// Thousands of random edits, checked against digests of every earlier state.
 namespace clotho_core
 
-priv struct Dice { seed: u64 }
+struct Dice { seed: u64 }
 
 @overflow(wrap)
-priv fn Dice.roll(mut d: Dice, below: u64) -> u64 {
+fn Dice.roll(mut d: Dice, below: u64) -> u64 {
     d.seed = d.seed * 6364136223846793005 + 1442695040888963407
     (d.seed >> 33) % below
 }
@@ -26,7 +26,7 @@ priv fn digest(e: Editor<u64, u64>) -> u64 {
 }
 
 /// Whether the graph is valid: sorted ids, no loose or double edge, nothing selected that is gone.
-priv fn sound(e: Editor<u64, u64>) -> bool {
+fn sound(e: Editor<u64, u64>) -> bool {
     for i in 1..e.nodes.len() { if e.nodes[i - 1].id.raw >= e.nodes[i].id.raw { return false } }
     for i in 0..e.edges.len() {
         let x = e.edges[i]
