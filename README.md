@@ -105,7 +105,9 @@ examples/flow/web/build.sh && npx serve target/web   # in the browser; needs LLV
 
 Drag nodes, or empty space to move the view. The wheel zooms. Drag from handle to handle to connect. Hold Shift and drag to select with
 a rectangle, and Cmd or Ctrl while clicking to select more. Click an edge to select it, and drag its end to move it. Delete, undo (Cmd/Ctrl+Z), redo (Cmd/Ctrl+Shift+Z), select all
-(Cmd/Ctrl+A), copy, cut and paste (Cmd/Ctrl+C, X, V) and Escape do what you expect.
+(Cmd/Ctrl+A), copy, cut and paste (Cmd/Ctrl+C, X, V) and Escape do what you expect. Arrow keys move the
+selected nodes, with Shift further. The middle button always moves the view, and so does holding something at the border. In the browser,
+two fingers zoom and pan.
 
 ### Edges
 
@@ -150,6 +152,34 @@ clotho.edge_paint(s.flow, mut v, area, e, look_of(e)) { mut c, path, _time =>
 
 To move an end of an edge, click the edge and drag its end to another handle. Your rule from `Flow.update` is asked as for a new edge. In
 your own code, it is `s.flow.editor.reconnect(id, from, to)?`, which keeps the edge with its id and data.
+
+### Clicks, hovering and keys
+
+After each `update`, ask whether something happened that is up to your program. This is all it takes for a menu, or to offer nodes where a
+new edge ends:
+
+```blood
+match s.flow.take_event() {
+    // `on` is a node, an edge, a handle or empty space. The node or edge is selected by now.
+    .Some(.RightClick { on, at }) => open_menu(mut s, on, at)
+    .Some(.DoubleClick { on: .Empty, at }) => add_node(mut s, s.flow.editor.viewport.to_world(at))
+    .Some(.Dropped { from, at }) => offer_nodes(mut s, from, at)
+    _ => {}
+}
+```
+
+The [larger example](examples/flow/app.blood) does all three. The rest are settings:
+
+```blood
+s.flow.hovering = true     // then s.flow.hovered() tells what is under the pointer
+s.flow.wheel = .Pan        // Cmd or Ctrl with the wheel zooms
+s.flow.edge_pan = false    // the view stays when someone holds a node at the border
+s.flow.keys = clotho.Keys { delete: [ui.keys(.Char { ch: 'x' }, ui.Mods {})], select_all: [], ..clotho.Keys.standard() }
+```
+
+An empty list switches a command off, and keys that the canvas does not use reach your program. Hovering is off at first, because every
+movement of the pointer then costs time in a large graph. In the browser, [`app.js`](examples/flow/web/app.js) decides which keys with
+Cmd or Ctrl reach Blood at all, so add your own there.
 
 ### Minimap, buttons and automatic layout
 
@@ -232,7 +262,7 @@ file dialogs on macOS and in the browser.
 | [**Saving**](openspec/changes/archive/2026-12-30-save-and-load/proposal.md) | Write a graph as JSON and load it again | [Done](#saving-and-loading) |
 | [**Copying and grid**](openspec/changes/archive/2026-12-30-copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | [Done](docs/canvas.md#copying-and-grid) |
 | [**Edges**](openspec/changes/edge-looks/proposal.md) | Shapes, arrowheads, labels, a look of its own, own drawing, reconnecting | [Done](docs/canvas.md#edges) |
-| [**Input**](openspec/changes/more-input/proposal.md) | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | Planned |
+| [**Input**](openspec/changes/more-input/proposal.md) | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | [Done](docs/canvas.md#input) |
 | **Nodes** | Resize with the mouse, size from the content, toolbar, lock or hide single nodes, bring to front | Later |
 | **Groups** | Nodes inside of nodes that move together | Later |
 | **Accessibility** | Reach nodes and edges with the keyboard and a screen reader | Later |

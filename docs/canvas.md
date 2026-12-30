@@ -124,6 +124,22 @@ Worth knowing:
 - While the user moves an end of an edge, its label is hidden, because the line then shows above the nodes.
 - A press on a label where a node lies above it goes to the node. For this, draw the labels before the nodes.
 
+## Input
+
+Added with the change [more-input](../openspec/changes/more-input/proposal.md).
+
+Tested: right and double clicks, dropped edges, hovering, panning at the border, arrow keys, own shortcuts, the wheel and the middle button on the [canvas](../pkg/clotho/input_tests.blood). The replay uses the menu of the example, moves nodes with a held arrow key, double clicks, drops an edge and pans at the border, and both builds end in the same state. In Chromium on Linux with real input events, the menu, the middle button, held arrow keys, panning at the border and arrow keys in a text field work, and with its touch emulation, zooming with two fingers, canceling a drag with the second one and a long press.
+
+Hovering in the graph with 500 nodes and 600 edges, in WebAssembly under Node on Linux: a movement of the pointer takes 1.5 ms (median), and 9.2 ms (95th percentile) when something else is under the pointer and the program draws again. Without hovering it takes 0.01 ms.
+
+Not tested: a real touch screen, touch and the right button in desktop windows, and all of it by hand on the Mac.
+
+Worth knowing:
+
+- On a Mac desktop, a pinch on the trackpad does not zoom, because `ui` does not report it. With `wheel` set to `.Pan`, zooming there takes Cmd and the wheel.
+- The arrow keys move nodes by exactly one step of the grid. A node that is off the grid stays off it.
+- The view at the border moves on a timer and not in step with the display, and its speed was not measured on the Mac.
+
 ## What was tested
 
 | What | How |
