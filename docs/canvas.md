@@ -52,7 +52,7 @@ To repeat it: [`bench.blood`](../examples/flow/desktop/bench.blood) for the desk
 
 ## Minimap, buttons and layout
 
-Added with the change [canvas-extras](../openspec/changes/canvas-extras/proposal.md) and measured with commit `5a73224` on the same Mac, with the minimap and the buttons visible all the time. Values in milliseconds, as a range over three runs.
+Added with the change [canvas-extras](../openspec/changes/archive/2026-12-30-canvas-extras/proposal.md) and measured with commit `5a73224` on the same Mac, with the minimap and the buttons visible all the time. Values in milliseconds, as a range over three runs.
 
 | Scenario | Desktop, 95th percentile | Desktop, longest | Late frames of 600 | Chrome gap, 95th percentile | Chrome, frames in 10 s |
 |---|---|---|---|---|---|

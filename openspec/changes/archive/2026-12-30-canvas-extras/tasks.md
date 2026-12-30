@@ -20,7 +20,7 @@
 
 ## 4. Completion
 
-- [ ] 4.1 Add minimap, controls and an "Arrange" button to `examples/flow`; done when it was used by hand on the Mac and in Chrome
+- [x] 4.1 Add minimap, controls and an "Arrange" button to `examples/flow`; done when it was used by hand on the Mac and in Chrome
 - [x] 4.2 Extend `replay.mjs` with arranging and the minimap; done when the native and the WebAssembly build report the same end state
 - [x] 4.3 Describe the three parts in the README; done when the code shown compiles unchanged
 

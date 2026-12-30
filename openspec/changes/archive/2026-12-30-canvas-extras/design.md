@@ -2,7 +2,7 @@
 
 ## Context
 
-Motivation and scope are in [proposal.md](proposal.md). The parts build on the [canvas](../../../pkg/clotho/view.blood) and the [core](../../../pkg/clotho_core/editor.blood). React Flow offers a [minimap](https://reactflow.dev/api-reference/components/minimap) and [controls](https://reactflow.dev/api-reference/components/controls) as components inside the canvas, and for layout [recommends other libraries](https://reactflow.dev/learn/layouting/layouting). There is no such library for Blood.
+Motivation and scope are in [proposal.md](proposal.md). The parts build on the [canvas](../../../../pkg/clotho/view.blood) and the [core](../../../../pkg/clotho_core/editor.blood). React Flow offers a [minimap](https://reactflow.dev/api-reference/components/minimap) and [controls](https://reactflow.dev/api-reference/components/controls) as components inside the canvas, and for layout [recommends other libraries](https://reactflow.dev/learn/layouting/layouting). There is no such library for Blood.
 
 ## Goals / Non-Goals
 
@@ -89,7 +89,7 @@ Run with Blood 0.0.26 on Linux without a window, in a throwaway copy of the canv
 
 Only read in the source code: the browser adapter draws neither triangles nor icons.
 
-At the time of planning, what the minimap costs in Chrome, how the lines look at small sizes, and how long the layout takes for 500 nodes were still untested. The results are in [docs/canvas.md](../../../docs/canvas.md#minimap-buttons-and-layout).
+At the time of planning, what the minimap costs in Chrome, how the lines look at small sizes, and how long the layout takes for 500 nodes were still untested. The results are in [docs/canvas.md](../../../../docs/canvas.md#minimap-buttons-and-layout).
 
 ## Risks / Trade-offs
 
