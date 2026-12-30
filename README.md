@@ -105,7 +105,7 @@ examples/flow/web/build.sh && npx serve target/web   # in the browser; needs LLV
 
 Drag nodes, or empty space to move the view. The wheel zooms. Drag from handle to handle to connect. Hold Shift and drag to select with
 a rectangle, and Cmd or Ctrl while clicking to select more. Delete, undo (Cmd/Ctrl+Z), redo (Cmd/Ctrl+Shift+Z), select all
-(Cmd/Ctrl+A) and Escape do what you expect.
+(Cmd/Ctrl+A), copy, cut and paste (Cmd/Ctrl+C, X, V) and Escape do what you expect.
 
 ### Minimap, buttons and automatic layout
 
@@ -121,6 +121,30 @@ And if your program creates the graph, it does not have to work out the position
 ```blood
 let _ = s.flow.editor.arrange(clotho_core.Layout { direction: .Right, gap: 40.0, layer_gap: 80.0 })
 ```
+
+### Grid and snapping
+
+One line shows a grid of dots, 20 units apart, and makes nodes snap to it while someone drags them:
+
+```blood
+s.flow.grid = .Some(clotho.Grid {})
+```
+
+`gap` sets the distance, `look` can also be `.Lines` or `.Hidden`, and `snap: false` leaves the grid as decoration. For nodes that your
+program adds, `s.flow.snapped(point)` gives the nearest point of the grid.
+
+### Copying and pasting
+
+The shortcuts work without any code. The copy stays inside the canvas, so it does not reach another window. In your own code, a copy is a
+document like a saved graph, which you can keep as a template or change first. `paste` moves it, adds it as one step for undo, and
+returns the new nodes in the order of the document:
+
+```blood
+let part = s.flow.editor.copy_selected()
+let ids = s.flow.editor.paste(move part, .{ x: 20.0, y: 20.0 })?
+```
+
+If the data in your nodes names other nodes, use these ids to correct it.
 
 ### Saving and loading
 
@@ -162,7 +186,7 @@ file dialogs on macOS and in the browser.
 | [**Canvas**](openspec/changes/archive/2026-12-30-canvas/proposal.md) | Custom nodes, handles, edges, pan and zoom | [Done](docs/canvas.md) |
 | [**Extras**](openspec/changes/archive/2026-12-30-canvas-extras/proposal.md) | Minimap, controls, automatic layout | [Done](docs/canvas.md#minimap-buttons-and-layout) |
 | [**Saving**](openspec/changes/archive/2026-12-30-save-and-load/proposal.md) | Write a graph as JSON and load it again | [Done](#saving-and-loading) |
-| [**Copying and grid**](openspec/changes/copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | Planned |
+| [**Copying and grid**](openspec/changes/copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | [Done](docs/canvas.md#copying-and-grid) |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
 prototype has to show that 500 nodes stay smooth, before there is an API to regret.

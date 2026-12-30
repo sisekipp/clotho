@@ -1,0 +1,48 @@
+/// Copy, cut and paste on the canvas. The copy stays in the [[Flow]], not in the clipboard of the system.
+namespace clotho
+
+/// How far a copy moves away from the original without a grid, in world units.
+priv const PASTE_STEP: f32 = 20.0
+
+/// Remembers the selected nodes. Returns false and keeps the earlier copy if there are none.
+priv fn copy<N: std.Clone, E: std.Clone>(mut f: Flow<N, E>) -> bool {
+    let doc = f.editor.copy_selected()
+    if doc.nodes.is_empty() { return false }
+    f.copied = .Some(move doc)
+    f.pastes = 0
+    true
+}
+
+priv fn paste<N: std.Clone, E: std.Clone>(mut f: Flow<N, E>, area: clotho_core.Size) -> Change {
+    let .Some(doc) = f.copied.clone() else { return .Nothing }
+    let step = if grid_of(f) is .Some(g) { g.gap } else { PASTE_STEP }
+    let shift = step * (f.pastes + 1).to_f32()
+    let by = clotho_core.Point { x: shift, y: shift }
+    if !in_view(f, doc.nodes, by, area) {
+        let home = to_middle(f, doc.nodes, area)
+        let again = clotho_core.Point { x: home.x + shift - step, y: home.y + shift - step }
+        by = if in_view(f, doc.nodes, again, area) { again } else { home }
+    }
+    // Only a rule that the application has tightened since can refuse this.
+    let _ = f.editor.paste(move doc, by) catch { _ => return .Nothing }
+    f.pastes += 1
+    .Graph
+}
+
+/// Whether at least one of `nodes` shows after moving by `by`.
+priv fn in_view<N, E>(f: Flow<N, E>, nodes: [clotho_core.Node<N>], by: clotho_core.Point, area: clotho_core.Size) -> bool {
+    let seen = f.editor.viewport.rect_to_world(.{ x: 0.0, y: 0.0, w: area.w, h: area.h })
+    for n in nodes {
+        let r = n.rect()
+        if seen.touches(.{ x: r.x + by.x, y: r.y + by.y, ..r }) { return true }
+    }
+    false
+}
+
+/// How far to move `nodes` so that they end up in the middle of the view. Whole steps of a grid to snap to.
+priv fn to_middle<N, E>(f: Flow<N, E>, nodes: [clotho_core.Node<N>], area: clotho_core.Size) -> clotho_core.Point {
+    let all = nodes[0].rect()
+    for n in nodes { all = all.union(n.rect()) }
+    let to = f.editor.viewport.to_world(middle(area))
+    f.snapped(.{ x: to.x - all.x - all.w * 0.5, y: to.y - all.y - all.h * 0.5 })
+}

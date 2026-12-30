@@ -5,6 +5,8 @@ namespace clotho
 @derive(Copy)
 pub struct Colors {
     pub background: ui.Color
+    /// The dots or lines of the grid.
+    pub grid: ui.Color
     pub edge: ui.Color
     pub handle: ui.Color
     /// Selected nodes and edges, the selection rectangle, and a connection that letting go would create.
@@ -17,5 +19,5 @@ pub struct Colors {
 
 /// The colors that go with a theme of `ui`.
 pub fn Colors.of(t: ui.Theme) -> Colors {
-    Colors { background: t.bg, edge: t.subtle, handle: t.muted, selected: t.accent, panel: t.surface, panel_border: t.border, sign: t.text }
+    Colors { background: t.bg, grid: t.subtle.with_alpha(0.5), edge: t.subtle, handle: t.muted, selected: t.accent, panel: t.surface, panel_border: t.border, sign: t.text }
 }

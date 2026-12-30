@@ -10,6 +10,9 @@ const BACKSPACE: i32 = 127
 const DELETE: i32 = 63272
 const ESCAPE: i32 = 27
 const KEY_A: i32 = 97
+const KEY_C: i32 = 99
+const KEY_V: i32 = 118
+const KEY_X: i32 = 120
 const KEY_Z: i32 = 122
 const IN: u32 = 1
 const OUT: u32 = 2
@@ -602,6 +605,195 @@ test "view only: look and select, but change nothing" {
     assert r.at(a) == (50.0, 50.0) && r.at(b) == (250.0, 50.0)
     assert r.s.a.editor.viewport.zoom() > 1.2
     for c in r.s.changes { assert c != .Graph }
+}
+
+// Copy, cut and paste
+
+test "each further paste moves on, and an empty selection keeps the copy" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    let _ = r.link(a, b)?
+    r.key(KEY_V, CMD)
+    assert r.s.a.editor.nodes().len() == 2 && r.s.changes.is_empty()
+    r.click(100.0, 60.0, 0)
+    r.click(300.0, 60.0, CMD)
+    r.key(KEY_C, CMD)
+    r.click(400.0, 400.0, 0)
+    assert selection(r) == (0, 0)
+    r.key(KEY_C, CMD)
+    r.key(KEY_X, CMD)
+    r.key(KEY_V, CMD)
+    r.key(KEY_V, CMD)
+    let ns = r.s.a.editor.nodes()
+    assert ns.len() == 6 && r.s.a.editor.edges().len() == 3 && selection(r) == (2, 1)
+    assert r.at(ns[2].id) == (70.0, 70.0) && r.at(ns[4].id) == (90.0, 90.0) && r.at(ns[5].id) == (290.0, 90.0)
+    assert r.s.changes[r.s.changes.len() - 1] == .Graph
+    // A new copy starts over, one step of the grid from its original.
+    r.s.a.grid = .Some(Grid { gap: 25.0 })
+    r.key(KEY_C, CMD)
+    r.key(KEY_V, CMD)
+    assert r.at(r.s.a.editor.nodes()[6].id) == (115.0, 115.0)
+}
+
+test "a copy that would be out of view lands in the middle" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    r.s.a.editor.select_only_node(a)?
+    r.click(100.0, 60.0, 0)
+    r.key(KEY_C, CMD)
+    look_at(mut r, -3000.0, 100.0, 2.0)
+    r.key(KEY_V, CMD)
+    r.key(KEY_V, CMD)
+    // The middle of the canvas, (250, 300), is (1625, 100) in the world.
+    assert r.at(r.s.a.editor.nodes()[1].id) == (1575.0, 70.0) && r.at(r.s.a.editor.nodes()[2].id) == (1595.0, 90.0)
+    // With a grid, the way there is a number of whole steps, so that the copy lies on it like the original.
+    r.s.a.grid = .Some(Grid {})
+    r.s.a.editor.move_node(a, .{ x: 40.0, y: 60.0 })?
+    r.s.a.editor.select_only_node(a)?
+    r.key(KEY_C, CMD)
+    r.key(KEY_V, CMD)
+    assert r.at(r.s.a.editor.nodes()[3].id) == (1580.0, 80.0)
+}
+
+test "cutting is one step, and pasting works after undoing it" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    let _ = r.link(a, b)?
+    r.click(100.0, 60.0, 0)
+    r.click(300.0, 60.0, CMD)
+    r.key(KEY_X, CMD)
+    assert r.s.a.editor.nodes().is_empty() && r.s.a.editor.edges().is_empty()
+    r.key(KEY_Z, CMD)
+    assert r.s.a.editor.nodes().len() == 2 && r.s.a.editor.edges().len() == 1
+    r.key(KEY_V, CMD)
+    assert r.s.a.editor.nodes().len() == 4 && r.s.a.editor.edges().len() == 2
+}
+
+test "view only allows copying, a drag neither cutting nor pasting" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    r.s.a.view_only = true
+    r.click(100.0, 60.0, 0)
+    r.key(KEY_C, CMD)
+    r.key(KEY_X, CMD)
+    r.key(KEY_V, CMD)
+    assert r.s.a.editor.nodes().len() == 1
+    r.s.a.view_only = false
+    r.down(100.0, 60.0, 0)
+    r.to(140.0, 60.0)
+    r.key(KEY_X, CMD)
+    r.key(KEY_V, CMD)
+    assert r.s.a.editor.nodes().len() == 1 && r.s.a.busy()
+    r.up(140.0, 60.0)
+    assert r.at(a) == (90.0, 50.0)
+    r.key(KEY_V, CMD)
+    assert r.s.a.editor.nodes().len() == 2
+}
+
+test "the shortcuts of a text field do not reach the canvas" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.s.a.editor.add_node(.{ x: 200.0, y: 50.0 }, .{ w: 160.0, h: 90.0 }, [], Body.Field { text: "abc" })?
+    r.frame()
+    r.click(100.0, 60.0, 0)
+    r.key(KEY_C, CMD)
+    let .Some(f) = r.w.rect_of(node_key(b).child("content").child("name")) else { assert false; return }
+    r.click(f.x - SIDE + 20.0, f.y + f.h * 0.5, 0)
+    r.key(KEY_A, CMD)
+    r.key(KEY_C, CMD)
+    r.key(KEY_X, CMD)
+    r.key(KEY_V, CMD)
+    assert r.s.a.editor.nodes().len() == 2 && r.s.a.editor.node(a) is .Some(_)
+}
+
+// Grid
+
+test "the grid stays on its points, and rows are left out evenly" {
+    // At 0.25, every fourth row of 20 shows, 20 view points apart.
+    assert rows(0.0, 20.0, 0.25) == (0.0, 20.0)
+    for zoom in [0.1f32, 0.25, 0.7, 1.0, 1.7, 4.0] {
+        for offset in [0.0f32, 7.0, -7.0, 333.0, -4321.0] {
+            let (first, step) = rows(offset, 20.0, zoom)
+            assert first <= 0.0 && first > -step && step >= 12.0
+            // The world's zero is always on it, and the distance is the gap times a power of two.
+            let away = (offset - first) / step
+            assert close(away, std.f32.floor(away + 0.5))
+            let times = step / (20.0 * zoom)
+            while times > 1.5 { times *= 0.5 }
+            assert close(times, 1.0)
+        }
+    }
+}
+
+test "the grid is drawn only if the program wants it" {
+    let r = Rig.new()
+    r.frame()
+    assert r.sh.core.fb.strokes.is_empty()
+    for (grid, n) in [
+        (Grid {}, 30u64)
+        (Grid { look: .Lines }, 55)
+        (Grid { look: .Lines, gap: 13.0 }, 86)
+        (Grid { look: .Hidden }, 0)
+        (Grid { gap: 0.0 }, 0)
+        (Grid { gap: std.f32.INFINITY }, 0)
+    ] {
+        r.s.a.grid = .Some(grid)
+        r.frame()
+        assert r.sh.core.fb.strokes.len() == n
+    }
+}
+
+test "a grid finer than one drawing surface holds is spread over several" {
+    let r = Rig.new()
+    let f = Flow.new<Body, u32>(ui.Theme.dark())
+    f.grid = .Some(Grid { look: .Lines, gap: 12.0 })
+    r.s.a = move f
+    r.frame()
+    let wide = clotho_core.Size { w: 4000.0, h: 2400.0 }
+    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}) { s, mut v => canvas(s.a, mut v, "a", wide, { m => AppMsg.A(m) }) { mut v => () } }
+    r.w.invalidate()
+    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}) { s, mut v => canvas(s.a, mut v, "a", wide, { m => AppMsg.A(m) }) { mut v => () } }
+    assert r.w.slab.v.decl.canvases.len() == 3
+    for c in r.w.slab.v.decl.canvases { assert c.dropped == 0 }
+}
+
+test "the pressed node snaps with its corner, the others keep their distance" {
+    let r = Rig.new()
+    r.s.a.grid = .Some(Grid { look: .Hidden })
+    let a = r.add(0.0, 0.0, .Plain)?
+    let b = r.add(105.0, 7.0, .Plain)?
+    r.down(50.0, 10.0, 0)
+    r.to(83.0, 18.0)
+    assert is_at(r.drawn(a), 40.0, 0.0, 100.0, 60.0) && r.at(a) == (0.0, 0.0)
+    r.up(83.0, 18.0)
+    assert r.at(a) == (40.0, 0.0)
+    assert r.s.a.editor.undo()
+    r.s.a.editor.select_only_node(a)?
+    r.s.a.editor.select_node(b)?
+    r.drag(50.0, 10.0, 71.0, 28.0, 0)
+    assert r.at(a) == (20.0, 20.0) && r.at(b) == (125.0, 27.0)
+    // Less than half a step is no step, also not in the history.
+    r.s.a.editor.set_undo_limit(0)
+    r.s.a.editor.set_undo_limit(10)
+    r.drag(70.0, 30.0, 61.0, 39.0, 0)
+    assert r.at(a) == (20.0, 20.0) && !r.s.a.editor.can_undo()
+    // Without snapping, the grid is only something to look at.
+    r.s.a.grid = .Some(Grid { snap: false })
+    r.drag(70.0, 30.0, 61.0, 39.0, 0)
+    assert r.at(a) == (11.0, 29.0)
+}
+
+test "snapping ends exactly on the grid, also with an awkward gap and zoom" {
+    let r = Rig.new()
+    r.s.a.grid = .Some(Grid { gap: 0.7 })
+    let a = r.add(1000.3, 2000.9, .Plain)?
+    look_at(mut r, -1600.0, -3300.0, 1.7)
+    let .Some(d) = r.drawn(a) else { assert false; return }
+    r.drag(d.x + 60.0, d.y + 12.0, d.x + 97.0, d.y + 55.0, 0)
+    let (x, y) = r.at(a)
+    assert x != 1000.3 && nearest(x, 0.7) == x && nearest(y, 0.7) == y
 }
 
 test "zooming in the middle of a drag keeps the node under the pointer" {

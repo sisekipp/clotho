@@ -26,6 +26,7 @@ pub enum Msg {
     /// Tidies up the graph and shows all of it.
     Arrange { area: clotho_core.Size }
     Theme
+    Grid
     Save
     Open
 }
@@ -33,6 +34,7 @@ pub enum Msg {
 /// Four nodes that add two numbers and label the result.
 pub fn State.new() -> State fails { clotho_core.BadNode, clotho_core.Rejected } {
     let s = State { flow: clotho.Flow.new<Kind, Plain>(ui.Theme.dark()), results: Map.new<clotho_core.NodeId, i64>(), dark: true, added: 0 }
+    s.flow.grid = .Some(clotho.Grid {})
     let e = clotho_core.Editor.new<Kind, Plain>()
     let two = put(mut e, 60.0, 120.0, .Number { text: "2" })?
     let three = put(mut e, 60.0, 260.0, .Number { text: "3" })?
@@ -105,6 +107,7 @@ priv fn sidebar(s: State, mut v: ui.View<Msg>, area: clotho_core.Size) {
         entry(mut v, button, "Arrange", .Arrange { area })
         v.text_box("view", "View", .Fill, .Hug, hint)
         entry(mut v, button, if s.dark { "Light" } else { "Dark" }, .Theme)
+        entry(mut v, button, if s.flow.grid is .Some(_) { "Hide grid" } else { "Show grid" }, .Grid)
         v.text_box("file", "File", .Fill, .Hug, hint)
         entry(mut v, button, "Save", .Save)
         entry(mut v, button, "Open", .Open)
@@ -182,6 +185,7 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.dark = !s.dark
             s.flow.colors = clotho.Colors.of(theme(s))
         }
+        .Grid => { s.flow.grid = if s.flow.grid is .Some(_) { .None } else { .Some(clotho.Grid {}) } }
         .Save => { s.wanted = .Some(.Save) }
         .Open => { s.wanted = .Some(.Open) }
     }
@@ -191,9 +195,9 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 
 priv fn add(mut s: State, move k: Kind) {
     if s.flow.view_only { return }
-    let step = (s.added % 8).to_f32() * 24.0
+    let step = (s.added % 8).to_f32() * 20.0
     s.added += 1
-    let at = s.flow.editor.viewport.to_world(.{ x: 40.0 + step, y: 40.0 + step })
+    let at = s.flow.snapped(s.flow.editor.viewport.to_world(.{ x: 40.0 + step, y: 40.0 + step }))
     // Only a view moved beyond all numbers could make this fail, and then there is nothing to add to.
     let _ = put(mut s.flow.editor, at.x, at.y, move k) catch { _ => return }
 }

@@ -2,11 +2,11 @@ namespace flow_example
 
 /// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
 /// Update both when the example or the gestures change.
-pub const REPLAY_DIGEST: u64 = 16173012758459894396
+pub const REPLAY_DIGEST: u64 = 17361660956008861985
 
 /// Where the two buttons are.
-priv const SAVE_Y: f32 = 400.0
-priv const OPEN_Y: f32 = 436.0
+priv const SAVE_Y: f32 = 436.0
+priv const OPEN_Y: f32 = 472.0
 
 priv struct Rig { s: State, w: ui.Scene<Msg>, sh: ui.Window }
 
@@ -31,12 +31,12 @@ test "the replay ends in the state the browser build must reach" {
     w.prefer(.Instant)
     let r = Rig { s: State.new()?, w: move w, sh: ui.Window.headless(.Dark) }
     let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
-    // Move the first number, connect it to "Show", and fail to connect it to the text.
-    r.drag(0, 300.0, 132.0, 330.0, 92.0)
-    assert r.s.flow.editor.nodes()[0].at == .{ x: 90.0, y: 80.0 }
-    r.drag(0, 448.0, 117.0, 806.0, 233.0)
+    // Move the first number, which snaps to the grid, connect it to "Show", and fail to connect it to the text.
+    r.drag(0, 300.0, 132.0, 337.0, 95.0)
+    assert r.s.flow.editor.nodes()[0].at == .{ x: 100.0, y: 80.0 }
+    r.drag(0, 458.0, 117.0, 806.0, 233.0)
     assert r.s.flow.editor.edges().len() == 5
-    r.drag(0, 448.0, 117.0, 883.0, 201.0)
+    r.drag(0, 458.0, 117.0, 883.0, 201.0)
     assert r.s.flow.editor.edges().len() == 5
     // Zoom, pan, select both numbers with a rectangle, move them, delete, undo.
     r.event(ui.engine.EV_MOVE, 0, 600.0, 400.0)
@@ -51,6 +51,16 @@ test "the replay ends in the state the browser build must reach" {
     assert r.s.flow.editor.nodes().len() == 5
     r.key(1, 97.0)
     assert r.s.flow.editor.selected_nodes().len() == 5
+    // Copy all, paste, cut the copies, paste twice.
+    r.key(1, 99.0)
+    r.key(1, 118.0)
+    assert r.s.flow.editor.nodes().len() == 10 && r.s.flow.editor.edges().len() == 10
+    assert r.s.flow.editor.selected_nodes().len() == 5
+    r.key(1, 120.0)
+    assert r.s.flow.editor.nodes().len() == 5
+    r.key(1, 118.0)
+    r.key(1, 118.0)
+    assert r.s.flow.editor.nodes().len() == 15
     // Arrange, then go elsewhere with the minimap and zoom with a button.
     r.drag(0, 80.0, 285.0, 80.0, 285.0)
     assert r.s.flow.editor.can_undo() && r.s.flow.editor.nodes()[2].at.x == r.s.flow.editor.nodes()[3].at.x
@@ -68,7 +78,7 @@ test "the replay ends in the state the browser build must reach" {
     r.drag(0, 80.0, OPEN_Y, 80.0, OPEN_Y)
     assert r.s.take_wanted() == .Some(.Open)
     r.s.open_text(text)
-    assert r.s.flow.editor.nodes().len() == 5 && r.s.notice == "" && !r.s.flow.editor.can_undo()
+    assert r.s.flow.editor.nodes().len() == 15 && r.s.notice == "" && !r.s.flow.editor.can_undo()
     assert r.s.to_text() == text
     assert r.s.digest() == REPLAY_DIGEST
 }

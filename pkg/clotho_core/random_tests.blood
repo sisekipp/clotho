@@ -72,7 +72,10 @@ priv fn edit_somehow(mut e: Editor<u64, u64>, mut d: Dice) {
         } else if what == 12 { e.remove_node(a)?
         } else if what == 13 { e.remove_edge(edge)?
         } else if what == 14 { e.toggle_node(a)?; e.toggle_edge(edge)?
-        } else if d.roll(6) == 0 { let _ = e.remove_selected() }
+        } else if d.roll(6) == 0 { let _ = e.remove_selected()
+        } else if count < 40 {
+            let _ = e.paste(e.copy_selected(), Point { x: 20.0, y: 20.0 }) catch { _ => [] }
+        }
     } catch { _ => {} }
 }
 

@@ -1,0 +1,49 @@
+/// Copying a part of the graph and pasting it as new nodes and edges.
+namespace clotho_core
+
+/// The selected nodes and all edges between them. Edges that lead out of the selection stay behind.
+pub fn Editor.copy_selected<N: std.Clone, E: std.Clone>(e: Editor<N, E>) -> Document<N, E> {
+    Document<N, E> {
+        format: FORMAT
+        nodes: [n.clone() for n in e.nodes if e.selected_nodes.contains(n.id)]
+        edges: [x.clone() for x in e.edges if e.selected_nodes.contains(x.from.node) && e.selected_nodes.contains(x.to.node)]
+    }
+}
+
+/// Adds everything in `doc`, moved by `by`, as one step of the history and selects exactly that. Returns
+/// the new ids, in the order of the nodes in `doc`. The view of the document has no effect. If anything in
+/// the document is wrong, nothing changes at all.
+pub fn Editor.paste<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>, by: Point) -> Vec<NodeId> fails { BadDocument } {
+    e.paste_if(move doc, by, { (_a: Node<N>, _x: Handle, _b: Node<N>, _y: Handle) -> bool => true })?
+}
+
+/// As [[Editor.paste]], if `rule` agrees to every edge. See [[Editor.check_link_if]].
+pub fn Editor.paste_if<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>, by: Point, rule: (Node<N>, Handle, Node<N>, Handle) -> bool) -> Vec<NodeId> fails { BadDocument } {
+    let given = [n.id for n in doc.nodes]
+    for i in 0..doc.nodes.len() {
+        let at = doc.nodes[i].at
+        doc.nodes[i].at = Point { x: at.x + by.x, y: at.y + by.y }
+    }
+    let _ = check_document(mut doc, e.self_links, rule)?
+    let Document { nodes, edges, .. } = move doc
+    if nodes.is_empty() { return [] }
+    // Sorted by now.
+    let old = [n.id for n in nodes]
+    let first = e.next_id
+    for i in 0..nodes.len() { nodes[i].id = NodeId { raw: take_id(mut e) } }
+    for i in 0..edges.len() {
+        edges[i].id = EdgeId { raw: take_id(mut e) }
+        edges[i].from.node = new_id(old, first, edges[i].from.node)
+        edges[i].to.node = new_id(old, first, edges[i].to.node)
+    }
+    e.clear_selection()
+    for n in nodes { let _ = e.selected_nodes.insert(n.id) }
+    for x in edges { let _ = e.selected_edges.insert(x.id) }
+    let ops: Vec<Op<N, E>> = [Op<N, E>.PutNodes { nodes: move nodes }]
+    if !edges.is_empty() { ops.push(Op<N, E>.PutEdges { edges: move edges }) }
+    edit_all(mut e, move ops)
+    [new_id(old, first, id) for id in given]
+}
+
+/// The new id of a node, if the ids from `first` on go to the sorted ids `old` in this order.
+priv fn new_id(old: [NodeId], first: u64, id: NodeId) -> NodeId { NodeId { raw: first + old.partition_point({ x => x < id }) } }
