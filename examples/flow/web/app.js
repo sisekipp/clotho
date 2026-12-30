@@ -1,6 +1,6 @@
 // Starts Blood's browser host and adds what it leaves out for a node canvas: modifier keys with the
 // pointer, Delete, Backspace and shortcuts, and pinching. All of it sits in front of the unchanged host.
-const MOVE = 3, DOWN = 4, UP = 5, KEY = 7 // event kinds of ui.engine
+const MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7 // event kinds of ui.engine
 const CMD = 1, SHIFT = 2, ALT = 4, CTRL = 8 // its modifier bits
 const PINCH_GAIN = 2.2
 const mac = /^(Mac|iP)/.test(navigator.platform)
@@ -13,6 +13,8 @@ const modsOf = e => (e.shiftKey ? SHIFT : 0) | (e.altKey ? ALT : 0)
 
 // The host passes no modifiers along, so they are added between the host and the WebAssembly module.
 let pointerMods = 0, keyMods = 0
+// A wheel movement to add to the next pointer movement.
+let scroll = null
 const instantiate = WebAssembly.instantiate
 WebAssembly.instantiate = async (...args) => {
   const { module, instance } = await instantiate.apply(WebAssembly, args)
@@ -20,7 +22,13 @@ WebAssembly.instantiate = async (...args) => {
   const exports = { ...own }
   exports.step_surface = (handle, now, kind, mods, ...rest) => {
     const held = kind === MOVE || kind === DOWN || kind === UP ? pointerMods : kind === KEY ? keyMods : 0
-    const done = own.step_surface(handle, now, kind, mods | held, ...rest)
+    let done = own.step_surface(handle, now, kind, mods | held, ...rest)
+    if (kind === MOVE && scroll) {
+      const [dx, dy] = scroll
+      scroll = null
+      // Blood counts in 16ths of a point, and in the direction that the content moves.
+      done = own.step_surface(handle, now, SCROLL, 0, Math.round(-dx * 16), Math.round(-dy * 16), ...rest.slice(2))
+    }
     surface.classList.toggle('light', !own.state_dark(handle))
     return done
   }
@@ -36,7 +44,7 @@ function pass(event) {
 }
 
 for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
-  window.addEventListener(type, e => { pointerMods = modsOf(e) }, { capture: true })
+  window.addEventListener(type, e => { if (!passing) pointerMods = modsOf(e) }, { capture: true })
 }
 
 const isText = node => node?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node?.tagName)
@@ -56,11 +64,13 @@ window.addEventListener('keydown', e => {
   if (taken) { e.preventDefault(); e.stopImmediatePropagation() }
 }, { capture: true })
 
-// Several wheel events can arrive per frame, and the host draws for each one. Collect them.
-// A trackpad pinch arrives as a wheel event with Ctrl held, which the host ignores.
-let wheel = null
+// The host draws the whole canvas twice per wheel event, once for the pointer and once for the wheel, and
+// several can arrive per frame. Collect them and hand them on as one pointer movement with a wheel movement.
+// A trackpad pinch arrives as a wheel event with Ctrl held, which the host would ignore.
+let wheel = null, pointerId = 1
+window.addEventListener('pointermove', e => { pointerId = e.pointerId }, { capture: true })
 window.addEventListener('wheel', e => {
-  if (passing || !surface.contains(e.target)) return
+  if (!surface.contains(e.target)) return
   e.preventDefault()
   e.stopImmediatePropagation()
   const unit = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? surface.clientHeight : 1
@@ -70,7 +80,9 @@ window.addEventListener('wheel', e => {
     requestAnimationFrame(() => {
       const w = wheel
       wheel = null
-      pass(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: w.at[0], clientY: w.at[1], deltaX: w.x, deltaY: w.y }))
+      scroll = [w.x, w.y]
+      pass(new PointerEvent('pointermove', { bubbles: true, isPrimary: true, pointerId, clientX: w.at[0], clientY: w.at[1] }))
+      scroll = null
     })
   }
   wheel.x += e.deltaX * gain
