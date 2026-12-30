@@ -9,9 +9,13 @@ pub struct Colors {
     pub handle: ui.Color
     /// Selected nodes and edges, the selection rectangle, and a connection that letting go would create.
     pub selected: ui.Color
+    /// Minimap and buttons: behind them, around them, and the signs on the buttons.
+    pub panel: ui.Color
+    pub panel_border: ui.Color
+    pub sign: ui.Color
 }
 
 /// The colors that go with a theme of `ui`.
 pub fn Colors.of(t: ui.Theme) -> Colors {
-    Colors { background: t.bg, edge: t.subtle, handle: t.muted, selected: t.accent }
+    Colors { background: t.bg, edge: t.subtle, handle: t.muted, selected: t.accent, panel: t.surface, panel_border: t.border, sign: t.text }
 }

@@ -35,6 +35,16 @@ pub enum Msg {
     SelectAll
     /// A moment has passed since zoom step `seq`.
     Rest { seq: u64 }
+    /// A press, movement and release in the minimap, in its own points.
+    MapDown { at: clotho_core.Point, area: clotho_core.Size, canvas: ui.Id }
+    MapMove { at: clotho_core.Point }
+    MapUp { at: clotho_core.Point }
+    /// Zooms by the factor `by` around the view point `at`.
+    Zoom { at: clotho_core.Point, by: f32 }
+    /// Shows all nodes in a canvas of size `area`.
+    Fit { area: clotho_core.Size }
+    /// Switches [[Flow.view_only]].
+    Lock
 }
 
 /// A press on a node that covers another one.
@@ -63,6 +73,9 @@ priv enum Gesture {
     Connect { from: clotho_core.Port, kind: clotho_core.HandleKind, at: clotho_core.Point, to: Option<clotho_core.Port>, allowed: bool }
     /// A selection rectangle between the world point `anchor` and the view point `at`.
     Area { anchor: clotho_core.Point, at: clotho_core.Point }
+    /// A drag in the minimap, which shows the world through `shown`. Keeps the world point under the
+    /// pointer at `hold` in the view.
+    Map { shown: clotho_core.Viewport, hold: clotho_core.Point }
 }
 
 /// How far the pointer may move during a click, in view points.
@@ -98,6 +111,7 @@ pub fn Flow.update<M, N, E>(
     let change = step(mut f, msg, link)
     // The press took the keyboard to the pane, which will not last. Bring it to the canvas.
     if msg is .Down { through: .Some(t), .. } { cmds.focus(t.canvas) }
+    if msg is .MapDown { canvas, .. } { cmds.focus(canvas) }
     if f.zoom_seq != seq { cmds.after(std.time.millis(REST_MS), wrap(Msg.Rest { seq: f.zoom_seq })) }
     change
 }
@@ -171,16 +185,28 @@ priv fn step<N, E>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clot
             more(more(begun, moved), finish(mut f, link))
         }
         .Cancel => cancel(mut f)
-        .Wheel { at, dy } => {
+        // About 1.7x per 120-point wheel notch, as in browsers.
+        .Wheel { at, dy } => zoom(mut f, at, std.f32.exp(0.0 - dy * 0.0045))
+        .Zoom { at, by } => zoom(mut f, at, by)
+        .Fit { area } => {
             let old = f.editor.viewport
-            // About 1.7x per 120-point wheel notch, as in browsers.
-            let new = old.zoomed(at, std.f32.exp(0.0 - dy * 0.0045))
-            if new == old { return .Nothing }
-            f.editor.viewport = new
-            let held = f.held_zoom ?? old.zoom()
-            f.held_zoom = .Some(if in_stretch(held, new.zoom()) { held } else { new.zoom() })
-            f.zoom_seq += 1
-            .View
+            f.editor.fit_all(area, FIT_PADDING)
+            if f.editor.viewport == old { .Nothing } else { .View }
+        }
+        .Lock => {
+            let change = cancel(mut f)
+            f.view_only = !f.view_only
+            more(change, .View)
+        }
+        .MapDown { at, area, .. } => {
+            let change = cancel(mut f)
+            more(change, map_down(mut f, at, area))
+        }
+        .MapMove { at } => map_move(mut f, at)
+        .MapUp { at } => {
+            let change = map_move(mut f, at)
+            if f.gesture is .Map { .. } { f.gesture = .Idle }
+            change
         }
         .Rest { seq } => { if seq == f.zoom_seq { f.held_zoom = .None }; .Nothing }
         .Delete => if locked(f) || !f.editor.remove_selected() { .Nothing } else { .Graph }
@@ -188,6 +214,17 @@ priv fn step<N, E>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clot
         .Redo => if locked(f) || !f.editor.redo() { .Nothing } else { .Graph }
         .SelectAll => if f.busy() { .Nothing } else { f.editor.select_all(); .Selection }
     }
+}
+
+priv fn zoom<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, by: f32) -> Change {
+    let old = f.editor.viewport
+    let new = old.zoomed(at, by)
+    if new == old { return .Nothing }
+    f.editor.viewport = new
+    let held = f.held_zoom ?? old.zoom()
+    f.held_zoom = .Some(if in_stretch(held, new.zoom()) { held } else { new.zoom() })
+    f.zoom_seq += 1
+    .View
 }
 
 /// Whether keys must leave the graph alone.
@@ -266,7 +303,7 @@ priv fn finish<N, E>(mut f: Flow<N, E>, link: (clotho_core.Node<N>, clotho_core.
     let done: Gesture = move f.gesture
     f.gesture = .Idle
     match move done {
-        .Idle | .Pan { .. } => .Nothing
+        .Idle | .Pan { .. } | .Map { .. } => .Nothing
         .Pressed { hit, add, .. } => click(mut f, hit, add)
         .Connect { from, kind, to, .. } => {
             let .Some(port) = to else { return .Nothing }
