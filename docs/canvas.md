@@ -1,0 +1,71 @@
+# The canvas: what was tested and measured
+
+As of December 30, 2026, Blood 0.0.26, commit `8f68c0c`. The change behind it is [canvas](../openspec/changes/canvas/proposal.md), the code is in [pkg/clotho](../pkg/clotho), and the program used for all of this is [examples/flow](../examples/flow).
+
+**Result:** the canvas keeps up with the display on the desktop and in Chrome. With 500 nodes, 95 percent of the frames in Chrome took at most 12 ms; the goal was 16.7 ms.
+
+## How it looks
+
+Captured in the browser on Linux: [dark](canvas/dark.png), [light](canvas/light.png), [zoomed in](canvas/zoom-2.png).
+
+## Measurements
+
+500 nodes and 600 edges, with custom content: a title and a calculated number in each node. 10 seconds per scenario, three runs. Device: Mac mini (Apple M4, 16 GB), 100 Hz display. The values are the range over the three runs in milliseconds.
+
+### Desktop
+
+Time to build one frame. Measured with commit `33fd782`; since then only the sidebar of the desktop example has changed.
+
+| Scenario | Mean | 95th percentile | Longest | Late frames of 600 |
+|---|---|---|---|---|
+| Pan, whole graph visible | 0.68–2.81 | 2.54–3.36 | 38.20 | 2, 0, 0 |
+| Pan with names | 2.75–2.95 | 3.59–3.79 | 6.80 | 0 |
+| Zoom | 3.43–3.61 | 5.11–5.30 | 7.13 | 0 |
+| Drag a node | 2.54–2.85 | 3.27–3.83 | 6.16 | 0 |
+
+### Chrome 159
+
+Window 1606 × 1279, device pixel ratio 1. "Gap" is the time between two frames; 10 ms is the least a 100 Hz display allows. The last column is a single run without [`bands.js`](../examples/flow/web/bands.js), in which every other part is the same.
+
+| Scenario | Gap, mean | Gap, 95th percentile | Frames in 10 s | Frames without `bands.js` |
+|---|---|---|---|---|
+| Idle (control) | 10.0 | 11.6–11.8 | 997–1000 | 1000 |
+| Pan, whole graph visible | 10.0 | 11.3–12.0 | 1000 | 1000 |
+| Pan with names | 10.0–10.2 | 11.6–12.0 | 981–1000 | 148 |
+| Zoom | 10.0–10.1 | 11.4–12.0 | 989–1000 | 539 |
+| Drag a node | 10.0–10.1 | 11.6–12.0 | 994–1000 | 336 |
+
+Panning with names keeps the main thread busy for 7.9–9.5 ms per frame (95th percentile), so a slower computer will drop frames there. Other programs were using the computer at the same time (load 3–5, GPU 33–92 %).
+
+### Compared with the prototype
+
+95th percentile in milliseconds, prototype values from [feasibility.md](feasibility.md). The prototype drew a single name per node; the browser window was 56 points lower and Chrome was version 158.
+
+| Scenario | Desktop, prototype | Desktop, canvas | Chrome gap, prototype | Chrome gap, canvas |
+|---|---|---|---|---|
+| Pan, whole graph visible | 0.57–2.92 | 2.54–3.36 | 10.1–10.9 | 11.3–12.0 |
+| Pan with names | 4.17–4.76 | 3.59–3.79 | 10.1–11.0 | 11.6–12.0 |
+| Zoom | 3.08–4.83 | 5.11–5.30 | 20.1–20.6 | 11.4–12.0 |
+| Drag a node | 3.64–4.10 | 3.27–3.83 | 20.0–20.9 | 11.6–12.0 |
+
+To repeat it: [`bench.blood`](../examples/flow/desktop/bench.blood) for the desktop, [`measure.py`](../examples/flow/web/measure.py) for the browser. Adding `&bands` to the address switches `bands.js` off.
+
+## What was tested
+
+| What | How |
+|---|---|
+| Placement, zoom, selection, dragging, connecting, canceling, shortcuts, view only, two canvases | [27 tests](../pkg/clotho/canvas_tests.blood) against the real layout and input handling of `ui`, without a window |
+| Same behavior on both platforms | [`replay.mjs`](../examples/flow/web/replay.mjs) plays the inputs of a [native test](../examples/flow/replay_tests.blood) into the WebAssembly build: same end state down to the last bit |
+| Mouse and keyboard in a browser | Chromium on Linux, driven with real input events: Backspace, Delete, undo, redo, select all, Ctrl+click, Shift+drag, Escape, typing in a field, a button in a node, zooming without the page zooming along |
+
+Not tested yet: a trackpad pinch by hand, the shortcuts with Cmd in Chrome on a Mac, Safari and Firefox, Linux and Windows windows.
+
+## Limits of `ui` and how we deal with them
+
+| Limit | How we deal with it |
+|---|---|
+| A button or field below another node still reacts, because `ui` does not count a plain box as a cover | A node on top of another one gets an invisible pane of the canvas underneath |
+| The browser adapter drops modifier keys, Delete, Backspace and shortcuts | [`app.js`](../examples/flow/web/app.js) adds them in front of the unchanged adapter |
+| The browser adapter draws twice per wheel event | `app.js` hands all wheel events of a frame on as one movement |
+| Text fields in the browser are HTML inputs with one font size and color, and lie on top of everything | `app.js` lets them follow the zoom and the theme, and cuts away what other nodes cover. The proportions are those of the example, so another program has to adapt them |
+| The browser adapter copies the whole picture once per drawing layer, and `ui` creates far too many layers when many labels are visible, because it remembers only 16 boxes per layer | [`bands.js`](../examples/flow/web/bands.js) moves everything to the lowest layer that keeps the picture: 53 layers became 1 in the test graph, and 16 screenshots with and without it are identical |

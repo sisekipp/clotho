@@ -6,7 +6,7 @@
 - [x] 1.2 `clotho.canvas` and `clotho.node` with custom content, zoom, sharp text and leaving out invisible nodes; done when tests pass for the scenarios of "Custom node content" and the placement tests taken over from the prototype
 - [x] 1.3 Draw handles and edges for all four sides; done when tests check position and direction and no stroke is dropped with 600 visible edges
 - [x] 1.4 Colors from the theme, with a way to replace them; done when there are screenshots in light and dark
-- [ ] 1.5 Measure the frame time with 500 nodes of custom content on the reference device; done when the values are next to those of the prototype in `docs/canvas.md`
+- [x] 1.5 Measure the frame time with 500 nodes of custom content on the reference device; done when the values are next to those of the prototype in `docs/canvas.md`
 
 ## 2. View and selection
 
@@ -24,7 +24,7 @@
 ## 4. Browser and speed
 
 - [x] 4.1 Startup file for the browser with pinch and keyboard shortcuts; done when delete, undo and select all work in Chrome with real keyboard events and the page does not zoom along
-- [ ] 4.2 Measure the frame time in Chrome undisturbed, determine the cause of the skipped frames and fix it; done when the 95th percentile is at most 16.7 ms, or `docs/canvas.md` proves the cause and the decision is with the project owner
+- [x] 4.2 Measure the frame time in Chrome undisturbed, determine the cause of the skipped frames and fix it; done when the 95th percentile is at most 16.7 ms, or `docs/canvas.md` proves the cause and the decision is with the project owner
 - [x] 4.3 Play the same sequence of inputs natively and as WebAssembly; done when both report the same end state
 
 ## 5. Completion
