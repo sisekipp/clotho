@@ -2,11 +2,11 @@
 namespace clotho_core
 
 /// A place, or a distance in both directions. `y` grows downward.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub struct Point { pub x: f32, pub y: f32 }
 
 /// A width and a height.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub struct Size { pub w: f32, pub h: f32 }
 
 /// `x` and `y` are the top left corner.

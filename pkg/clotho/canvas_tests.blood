@@ -545,6 +545,27 @@ test "a gesture ends when the program removes what it is about" {
     assert r.s.a.editor.edges().is_empty()
 }
 
+test "loading ends a drag, a refused document does not" {
+    for good in [true, false] {
+        // The node to load has the same id as the one that is dragged.
+        let other = Rig.new()
+        let a = other.add(300.0, 300.0, .Plain)?
+        let doc = other.s.a.editor.save()
+        if !good { doc.view.zoom = 0.0 }
+        let r = Rig.new()
+        assert r.add(50.0, 50.0, .Plain)? == a
+        r.down(100.0, 60.0, 0)
+        r.to(140.0, 60.0)
+        let ok = true
+        r.s.a.load(move doc) catch { _ => { ok = false } }
+        assert ok == good && r.s.a.busy() != good
+        r.to(160.0, 60.0)
+        r.up(160.0, 60.0)
+        assert r.at(a) == if good { (300.0, 300.0) } else { (110.0, 50.0) }
+        assert r.s.a.editor.can_undo() != good
+    }
+}
+
 test "keys delete, undo, redo and select all" {
     let r = Rig.new()
     let a = r.add(50.0, 50.0, .Plain)?

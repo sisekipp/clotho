@@ -55,7 +55,7 @@ Alternative: a binary format such as Blood's `msgpack`. Smaller, but nobody can 
 
 ### 3. `read_document` looks at the format number first
 
-A file from a newer version may have other fields, and a message about a missing field would mislead. The function therefore reads `format` alone, reports `NewerFormat` if it is above the known one, and only then reads the rest. `load` checks it again for documents that came another way. The first format has the number 1.
+A file from a newer version may have other fields, and a message about a missing field would mislead. The function therefore reads `format` alone, reports `NewerFormat` if it is above the known one, and only then reads the rest. `load` checks it again for documents that came another way and reports `Newer`. The first format has the number 1.
 
 Unknown fields are skipped, as is the default of `std.Json`. So an application may add its own fields next to those of Clotho.
 
@@ -63,7 +63,7 @@ Unknown fields are skipped, as is the default of `std.Json`. So an application m
 
 `load` keeps what the application has set: zoom limits, whether a node may connect to itself, and the undo limit. It replaces nodes, edges and view, and empties selection and history. `load_if` additionally asks the application's rule for every edge, like `connect_if`.
 
-First everything is checked, then exchanged. So a refused document changes nothing. The checks are the ones that adding and connecting already use, and the error names the node or edge: `Node { id, why: BadNode }`, `Edge { id, why: Rejected }`, `SameId`, `BadId`, `BadView`, `NewerFormat`.
+First everything is checked, then exchanged. So a refused document changes nothing. The checks are the ones that adding and connecting already use, and the error names the node or edge: `Node { id, why: BadNode }`, `Edge { id, why: Rejected }`, `SameId`, `Id`, `View`, `Newer`. `load` has a single error type, because Blood's `catch` can bind an error as a whole only then.
 
 - **Order:** the core finds elements by binary search over sorted ids. `load` sorts the lists, so a file written by another program may have any order.
 - **Zoom outside the limits** is set to the nearest limit, because limits are a setting of the application and not an error of the file.
@@ -86,7 +86,7 @@ A drag that is under way holds ids. After loading, the same id can belong to ano
 The shared handler turns text into a graph and back and shows an error in the sidebar. Only the outer programs deal with files:
 
 - **Desktop:** the program wraps the shared handler and opens the dialogs of [`ui.desktop`](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/ui/desktop/desktop.blood). On Linux it [reports that they are not supported](https://github.com/anomalyco/blood/blob/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/ui/desktop/desktop_stub.c). There the example shows this message.
-- **Browser:** the page asks after every input whether there is something to save, and offers it as a download. "Open" uses the browser's file picker.
+- **Browser:** the page asks after every input that can press a button whether there is something to save, and offers it as a download. "Open" uses the browser's file picker.
 
 ## What was tested
 

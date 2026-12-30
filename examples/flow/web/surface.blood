@@ -41,6 +41,32 @@ pub fn state_dark(handle: u64) -> bool {
     s.model.dark
 }
 
+/// What the user wants from the page since the last call: 0 nothing, 1 to save, 2 to open a file.
+@export("take_wanted")
+pub fn take_wanted(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    match s.model.take_wanted() { .None => 0u32, .Some(w) => if w == .Save { 1u32 } else { 2u32 } }
+}
+
+/// Writes the graph as UTF-8 text into `out` and returns its size. Writes nothing if `out` is too small.
+@export("write_file")
+pub fn write_file(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    let text = s.model.to_text()
+    if text.len() <= out.len() { for i in 0..text.len() { out[i] = text.byte(i) } }
+    text.len().to_u32()
+}
+
+/// Opens the text of a file. The page shows it with its next frame.
+@export("open_file")
+pub fn open_file(handle: u64, data: [u8]) {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.model.open_text(std.text.from_utf8_lossy(data))
+}
+
 @export("close_surface")
 pub fn close_surface(handle: u64) -> bool {
     std.hot.try_box_drop<Session>(handle)

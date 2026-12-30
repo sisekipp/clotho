@@ -1,0 +1,52 @@
+/// Saving and opening. This part turns the graph into text and back. Where the text goes is up to the
+/// program around it: a file dialog on the desktop, a download in the browser.
+namespace flow_example
+
+/// What the user has asked for and only the program around this one can do.
+@derive(Copy, Eq, Show)
+pub enum Wanted { Save, Open }
+
+/// What the user wants since the last call. Ask after every input.
+pub fn State.take_wanted(mut s: State) -> Option<Wanted> {
+    let w = s.wanted
+    s.wanted = .None
+    w
+}
+
+/// The graph as the content of a file.
+pub fn State.to_text(s: State) -> str { std.json.encode(s.flow.editor.save()) }
+
+/// Shows the graph of this file, or a notice why that is not possible.
+pub fn State.open_text(mut s: State, text: str) {
+    let doc = clotho_core.read_document<Kind, Plain>(text) catch {
+        clotho_core.NewerFormat { .. } => { s.tell("Not opened: a newer version saved this file."); return }
+        std.json.Bad { at, field, expected, found } => {
+            let bad = std.json.Bad { at, field, expected, found }
+            s.tell("Not opened: ${bad.format_in(std.bytes.of_str(text).view_of())}")
+            return
+        }
+    }
+    s.flow.load_if(move doc, { (_a: clotho_core.Node<Kind>, x: clotho_core.Handle, _b: clotho_core.Node<Kind>, y: clotho_core.Handle) -> bool => may_link(x, y) }) catch { why => {
+        s.tell("Not opened: ${reason(why)}")
+        return
+    } }
+    s.tell("")
+    s.results = numbers(s.flow.editor)
+}
+
+/// Shows a notice in the sidebar until the next one.
+pub fn State.tell(mut s: State, notice: str) { s.notice = notice.clone() }
+
+/// What the sidebar tells right now, or an empty text.
+pub fn State.notice(s: State) -> str { s.notice.clone() }
+
+priv fn reason(why: clotho_core.BadDocument) -> str {
+    match why {
+        .Newer { .. } => "a newer version saved this file."
+        .View => "the view is not valid."
+        .Id { id } => "$id is not a valid id."
+        .SameId { id } => "the id $id is there twice."
+        .Node { id, .. } => "node ${id.to_u64()} is not valid."
+        .Edge { id, .. } => "edge ${id.to_u64()} does not fit its nodes."
+    }
+}

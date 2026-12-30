@@ -2,7 +2,11 @@ namespace flow_example
 
 /// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
 /// Update both when the example or the gestures change.
-pub const REPLAY_DIGEST: u64 = 305520248639953927
+pub const REPLAY_DIGEST: u64 = 16173012758459894396
+
+/// Where the two buttons are.
+priv const SAVE_Y: f32 = 400.0
+priv const OPEN_Y: f32 = 436.0
 
 priv struct Rig { s: State, w: ui.Scene<Msg>, sh: ui.Window }
 
@@ -55,22 +59,49 @@ test "the replay ends in the state the browser build must reach" {
     assert r.s.flow.editor.viewport.offset().x < before.offset().x && r.s.flow.editor.viewport.zoom() == before.zoom()
     r.drag(0, 194.0, 690.0, 194.0, 690.0)
     assert r.s.flow.editor.viewport.zoom() > before.zoom()
+    // Save, undo the arrangement, open again.
+    r.drag(0, 80.0, SAVE_Y, 80.0, SAVE_Y)
+    assert r.s.take_wanted() == .Some(.Save) && r.s.take_wanted() is .None
+    let text = r.s.to_text()
+    r.drag(0, 80.0, 212.0, 80.0, 212.0)
+    assert r.s.to_text() != text
+    r.drag(0, 80.0, OPEN_Y, 80.0, OPEN_Y)
+    assert r.s.take_wanted() == .Some(.Open)
+    r.s.open_text(text)
+    assert r.s.flow.editor.nodes().len() == 5 && r.s.notice == "" && !r.s.flow.editor.can_undo()
+    assert r.s.to_text() == text
     assert r.s.digest() == REPLAY_DIGEST
 }
 
 test "only equal types connect, and results follow the edges" {
-    let e = clotho_core.Editor.new<Kind, ()>()
+    let e = clotho_core.Editor.new<Kind, Plain>()
     let two = put(mut e, 0.0, 0.0, .Number { text: "2" })?
     let odd = put(mut e, 0.0, 0.0, .Number { text: "x" })?
     let sum = put(mut e, 0.0, 0.0, .Sum)?
     let more = put(mut e, 0.0, 0.0, .Sum)?
-    let _ = e.connect(.{ node: two, handle: OUT + NUMBER }, .{ node: sum, handle: NUMBER }, ())?
-    let _ = e.connect(.{ node: odd, handle: OUT + NUMBER }, .{ node: sum, handle: SECOND_NUMBER }, ())?
-    let _ = e.connect(.{ node: sum, handle: OUT + NUMBER }, .{ node: more, handle: NUMBER }, ())?
-    let _ = e.connect(.{ node: sum, handle: OUT + NUMBER }, .{ node: more, handle: SECOND_NUMBER }, ())?
+    let _ = e.connect(.{ node: two, handle: OUT + NUMBER }, .{ node: sum, handle: NUMBER }, Plain {})?
+    let _ = e.connect(.{ node: odd, handle: OUT + NUMBER }, .{ node: sum, handle: SECOND_NUMBER }, Plain {})?
+    let _ = e.connect(.{ node: sum, handle: OUT + NUMBER }, .{ node: more, handle: NUMBER }, Plain {})?
+    let _ = e.connect(.{ node: sum, handle: OUT + NUMBER }, .{ node: more, handle: SECOND_NUMBER }, Plain {})?
     let r = numbers(e)
     assert (r.get(sum) ?? -1) == 2 && (r.get(more) ?? -1) == 4
     // A circle ends all the same.
-    let _ = e.connect(.{ node: more, handle: OUT + NUMBER }, .{ node: sum, handle: NUMBER }, ())?
+    let _ = e.connect(.{ node: more, handle: OUT + NUMBER }, .{ node: sum, handle: NUMBER }, Plain {})?
     let _ = numbers(e)
+}
+
+test "a file that does not fit leaves the graph alone and says why" {
+    let s = State.new()?
+    let was = s.to_text()
+    // The last text sends the label to a number.
+    for (text, notice) in [
+        ("", "Not opened: ")
+        ("{\"format\":9}", "Not opened: a newer version")
+        (was.replace("{\"node\":4,\"handle\":120},\"to\":{\"node\":5,\"handle\":20}", "{\"node\":4,\"handle\":120},\"to\":{\"node\":3,\"handle\":10}"), "Not opened: edge 9")
+    ] {
+        s.open_text(text)
+        assert s.notice.starts_with(notice) && s.to_text() == was
+    }
+    s.open_text(was)
+    assert s.notice == ""
 }

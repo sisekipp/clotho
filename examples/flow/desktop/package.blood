@@ -3,9 +3,11 @@
 Package {
     name: "flow_example_desktop"
     entry: "flow_example_desktop.main"
+    test_caps: [.Fs, .Env, .Process]
     deps: [
         Dep { name: "clotho_core" }
         Dep { name: "flow_example" }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
 }

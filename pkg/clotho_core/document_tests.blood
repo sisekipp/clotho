@@ -1,0 +1,192 @@
+/// The scenarios of the spec `saved-graph`.
+namespace clotho_core
+
+@derive(std.Json, Eq, Show)
+priv enum Kind { Number { text: str }, Sum }
+
+@derive(std.Json, Copy, Eq, Show)
+priv struct Wire { width: u32 }
+
+/// Two connected nodes. The text is what version 1 of the format looks like: this test may only change
+/// together with [[FORMAT]].
+priv const V1: str = "{\"format\":1,\"next_id\":5,\"view\":{\"x\":12.5,\"y\":-3.0,\"zoom\":2.0},\"nodes\":[{\"id\":1,\"at\":{\"x\":0.1,\"y\":-20.0},\"size\":{\"w\":100.0,\"h\":40.0},\"handles\":[{\"id\":1,\"kind\":\"Target\",\"side\":\"Left\",\"along\":0.5},{\"id\":2,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.25},{\"id\":3,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.75}],\"data\":{\"Number\":{\"text\":\"a\\\"ü\"}}},{\"id\":2,\"at\":{\"x\":300.0,\"y\":0.0},\"size\":{\"w\":100.0,\"h\":40.0},\"handles\":[{\"id\":1,\"kind\":\"Target\",\"side\":\"Left\",\"along\":0.5},{\"id\":2,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.25},{\"id\":3,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.75}],\"data\":\"Sum\"}],\"edges\":[{\"id\":3,\"from\":{\"node\":1,\"handle\":2},\"to\":{\"node\":2,\"handle\":1},\"data\":{\"width\":7}}]}"
+
+/// The graph of [[V1]]. A removed node has used up the id 4.
+priv fn example() -> Editor<Kind, Wire> fails { BadNode, Rejected, UnknownNode } {
+    let e = Editor.new<Kind, Wire>()
+    let a = e.add_node(at(0.1, -20.0), BOX, ports(), .Number { text: "a\"ü" })?
+    let b = e.add_node(at(300.0, 0.0), BOX, ports(), .Sum)?
+    let _ = e.connect(out(a), into(b), Wire { width: 7 })?
+    let gone = e.add_node(at(0.0, 0.0), BOX, [], .Sum)?
+    e.remove_node(gone)?
+    e.viewport = e.viewport.zoomed(at(0.0, 0.0), 2.0).panned(12.5, -3.0)
+    e
+}
+
+/// Loads `doc` into an editor that has something in every place, and expects a refusal without a trace.
+priv fn refused(move doc: Document<Kind, Wire>, want: BadDocument) -> bool {
+    let e = example() catch { _ => return false }
+    e.select_all()
+    let was = std.json.encode(e.save())
+    e.load(move doc) catch { why => return why == want && std.json.encode(e.save()) == was && e.selected_nodes().len() == 2 && e.can_undo() }
+    false
+}
+
+test "saving and loading keep everything, also as text" {
+    let e = example()?
+    let text = std.json.encode(e.save())
+    assert text == V1
+    let f = Editor.new<Kind, Wire>()
+    f.load(read_document<Kind, Wire>(text)?)?
+    assert std.json.encode(f.save()) == V1
+    assert f.nodes[0].at.x.to_bits() == e.nodes[0].at.x.to_bits() && f.nodes[0].data == e.nodes[0].data
+    assert f.viewport == e.viewport && f.edges[0].data.width == 7
+}
+
+test "data without a JSON form can be saved and loaded" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let _ = e.connect(out(a), into(b), "wire")?
+    let f = Editor.new<Label, str>()
+    f.load(e.save())?
+    assert snapshot(f) == snapshot(e)
+}
+
+test "ids of removed elements never come back" {
+    let e = example()?
+    let f = Editor.new<Kind, Wire>()
+    f.load(e.save())?
+    assert f.add_node(at(0.0, 0.0), BOX, [], .Sum)?.raw == 5
+    // Without the number, or with one that is too small, it goes on above the highest id.
+    for next in [0u64, 2] {
+        let doc = e.save()
+        doc.next_id = next
+        f.load(move doc)?
+        assert f.add_node(at(0.0, 0.0), BOX, [], .Sum)?.raw == 4
+    }
+}
+
+test "a file written by hand needs no view, no next id and no order" {
+    let e = Editor.new<Kind, Wire>()
+    e.load(read_document<Kind, Wire>("{\"format\":1,\"author\":\"me\",\"edges\":[],\"nodes\":[{\"id\":9,\"at\":{\"x\":1,\"y\":2},\"size\":{\"w\":3,\"h\":4},\"handles\":[],\"data\":\"Sum\"},{\"id\":4,\"at\":{\"x\":1,\"y\":2,\"z\":0},\"size\":{\"w\":3,\"h\":4},\"handles\":[{\"id\":1,\"kind\":\"Source\",\"side\":\"Top\"}],\"data\":\"Sum\"}]}")?)?
+    assert e.nodes[0].id.raw == 4 && e.nodes[1].id.raw == 9 && e.next_id == 10
+    assert e.nodes[0].handles[0].along == 0.5 && e.viewport == Viewport.new()
+    assert e.node(NodeId { raw: 9 }) is .Some(_)
+}
+
+test "a document that breaks a rule changes nothing" {
+    let e = example()?
+    let one = NodeId { raw: 1 }
+    let two = NodeId { raw: 2 }
+    let wire = EdgeId { raw: 3 }
+    // Dangling: no such node, no such handle.
+    for port in [Port { node: NodeId { raw: 77 }, handle: IN }, Port { node: two, handle: 9 }] {
+        let doc = e.save()
+        doc.edges[0].to = port
+        assert refused(move doc, .Edge { id: wire, why: .UnknownPort { port } })
+    }
+    let doc = e.save()
+    doc.edges[0].to = out(two)
+    assert refused(move doc, .Edge { id: wire, why: .WrongDirection })
+    doc = e.save()
+    doc.edges[0].to = into(one)
+    assert refused(move doc, .Edge { id: wire, why: .SameNode })
+    doc = e.save()
+    doc.edges.push(Edge<Wire> { id: EdgeId { raw: 4 }, from: out(one), to: into(two), data: Wire { width: 1 } })
+    assert refused(move doc, .Edge { id: EdgeId { raw: 4 }, why: .Exists { edge: wire } })
+    // Ids.
+    doc = e.save()
+    doc.nodes[1].id = one
+    assert refused(move doc, .SameId { id: 1 })
+    doc = e.save()
+    doc.edges.push(Edge<Wire> { id: wire, from: out(one), to: into(two), data: Wire { width: 1 } })
+    assert refused(move doc, .SameId { id: 3 })
+    for id in [0u64, 9007199254740992] {
+        doc = e.save()
+        doc.nodes[0].id = NodeId { raw: id }
+        assert refused(move doc, .Id { id })
+        doc = e.save()
+        doc.edges[0].id = EdgeId { raw: id }
+        assert refused(move doc, .Id { id })
+    }
+    doc = e.save()
+    doc.next_id = 18446744073709551615
+    assert refused(move doc, .Id { id: 18446744073709551615 })
+    // Measurements.
+    doc = e.save()
+    doc.nodes[1].size.w = -1.0
+    assert refused(move doc, .Node { id: two, why: .Geometry })
+    doc = e.save()
+    doc.nodes[1].handles[0].along = 1.5
+    assert refused(move doc, .Node { id: two, why: .HandleOffSide { id: IN } })
+    doc = e.save()
+    doc.nodes[1].handles[1].id = IN
+    assert refused(move doc, .Node { id: two, why: .SameHandle { id: IN } })
+    for zoom in [0.0f32, -1.0, std.f32.INFINITY] {
+        doc = e.save()
+        doc.view.zoom = zoom
+        assert refused(move doc, .View)
+    }
+}
+
+test "the rule of the application decides about every edge" {
+    let e = example()?
+    let doc = e.save()
+    let why = BadDocument.View
+    e.load_if(move doc, { (_a: Node<Kind>, x: Handle, b: Node<Kind>, _y: Handle) -> bool => x.id == OUT && b.data != Kind.Sum }) catch { w => { why = w } }
+    assert why == .Edge { id: EdgeId { raw: 3 }, why: .Refused }
+    let again = e.save()
+    e.load_if(move again, { (_a: Node<Kind>, x: Handle, b: Node<Kind>, _y: Handle) -> bool => x.id == OUT && b.data == Kind.Sum })?
+}
+
+test "loading starts fresh and keeps the settings" {
+    let e = example()?
+    e.allow_self_links(true)
+    e.set_undo_limit(1)
+    e.viewport = e.viewport.with_zoom_limits(0.5, 1.5)
+    e.select_all()
+    e.begin()?
+    let doc = example()?.save()
+    doc.edges[0].to = into(NodeId { raw: 1 })
+    e.load(move doc)?
+    assert !e.can_undo() && !e.can_redo() && !e.undo() && !e.in_group()
+    assert e.selected_nodes().len() == 0 && e.selected_edges().len() == 0
+    assert e.viewport.zoom() == 1.5
+    for _i in 0..3 { let _ = e.add_node(at(0.0, 0.0), BOX, [], .Sum)? }
+    assert e.undo() && !e.undo()
+}
+
+/// The format number that the error names, or 0.
+priv fn newer(text: str) -> u32 {
+    let _ = read_document<Kind, Wire>(text) catch { NewerFormat { format } => return format, _ => return 0 }
+    0
+}
+
+test "a newer format is recognized before anything else" {
+    assert newer("{\"format\":2,\"boxes\":[{}]}") == 2 && newer(V1) == 0
+    let doc = example()?.save()
+    doc.format = 3
+    assert refused(move doc, .Newer { format: 3 })
+}
+
+/// The place that the error names, or `None` if the text is a document.
+priv fn bad_at(text: str) -> Option<u64> {
+    let _ = read_document<Kind, Wire>(text) catch { std.json.Bad { at, .. } => return .Some(at), _ => return .None }
+    .None
+}
+
+test "text that is no document names the place" {
+    assert bad_at(V1) is .None
+    assert bad_at("hello") == .Some(0)
+    assert bad_at("") == .Some(0)
+    assert bad_at("{\"format\":1,\"nodes\":[]}") is .Some(_)
+    assert bad_at("{\"nodes\":[],\"edges\":[]}") is .Some(_)
+    // Cut off anywhere.
+    for i in 0..V1.len() {
+        if V1.byte(i) >= 128 { continue }
+        assert read_or_bad(std.text.from_utf8_lossy(std.bytes.of_str(V1).view_of()[0..i]))
+    }
+}
+
+priv fn read_or_bad(text: str) -> bool { bad_at(text) is .Some(_) }

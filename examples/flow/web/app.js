@@ -2,7 +2,7 @@
 // pointer, Delete, Backspace and shortcuts, pinching, and fast drawing of many labels. All of it sits in front of the unchanged host.
 import { settle } from './bands.js'
 
-const MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7 // event kinds of ui.engine
+const RESIZE = 2, MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7, ACTION = 17 // event kinds of ui.engine
 const CMD = 1, SHIFT = 2, ALT = 4, CTRL = 8 // its modifier bits
 const PINCH_GAIN = 2.2
 const mac = /^(Mac|iP)/.test(navigator.platform)
@@ -17,12 +17,47 @@ const modsOf = e => (e.shiftKey ? SHIFT : 0) | (e.altKey ? ALT : 0)
 let pointerMods = 0, keyMods = 0
 // A wheel movement to add to the next pointer movement.
 let scroll = null
+// The bytes of a file to open with the next event, and the size of the surface in 16ths of a point.
+let opened = null, size = [0, 0]
+let reopen // for bench.js
+
+// "Save" becomes a download and "Open" the browser's file picker.
+const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' })
+picker.addEventListener('change', async () => {
+  const [file] = picker.files
+  picker.value = '' // so that the same file can be opened again
+  if (!file) return
+  opened = new Uint8Array(await file.arrayBuffer())
+  pass(new PointerEvent('pointermove', { bubbles: true, isPrimary: true, pointerId, clientX: -1, clientY: -1 }))
+})
+function serve(own, handle) {
+  const wanted = own.take_wanted(handle)
+  if (wanted === 2) picker.click()
+  if (wanted !== 1) return
+  const count = own.write_file(handle, 0, 0) >>> 0, ptr = own.blood_alloc(count, 1) >>> 0
+  own.write_file(handle, ptr, count)
+  const url = URL.createObjectURL(new Blob([new Uint8Array(own.memory.buffer, ptr, count).slice()], { type: 'application/json' }))
+  own.blood_free(ptr, count)
+  Object.assign(document.createElement('a'), { href: url, download: 'graph.json' }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 const instantiate = WebAssembly.instantiate
 WebAssembly.instantiate = async (...args) => {
   const { module, instance } = await instantiate.apply(WebAssembly, args)
   const own = instance.exports
   const exports = { ...own }
   exports.step_surface = (handle, now, kind, mods, ...rest) => {
+    const [a, b] = rest
+    if (opened) {
+      // The graph has changed without an input. A resize makes the host's module draw it.
+      const data = opened, ptr = own.blood_alloc(data.length || 1, 1) >>> 0
+      opened = null
+      new Uint8Array(own.memory.buffer, ptr, data.length).set(data)
+      own.open_file(handle, ptr, data.length)
+      own.blood_free(ptr, data.length || 1)
+      own.step_surface(handle, now, RESIZE, 0, ...size, ...rest.slice(2))
+    }
     const held = kind === MOVE || kind === DOWN || kind === UP ? pointerMods : kind === KEY ? keyMods : 0
     let done = own.step_surface(handle, now, kind, mods | held, ...rest)
     if (kind === MOVE && scroll) {
@@ -32,6 +67,8 @@ WebAssembly.instantiate = async (...args) => {
       done = own.step_surface(handle, now, SCROLL, 0, Math.round(-dx * 16), Math.round(-dy * 16), ...rest.slice(2))
     }
     surface.classList.toggle('light', !own.state_dark(handle))
+    if (kind === RESIZE) size = [a, b]
+    if (kind === UP || kind === KEY || kind === ACTION) serve(own, handle)
     return done
   }
   // The host reads the shapes and texts of a frame before the characters. The last call is the moment to
@@ -52,7 +89,23 @@ WebAssembly.instantiate = async (...args) => {
     for (const name in planes) delete planes[name]
     return own.read_surface_text(...args)
   }
-  if (params.has('bench')) exports.open_surface = own.open_large
+  if (params.has('bench')) {
+    let large = 0
+    exports.open_surface = (...args) => large = own.open_large(...args)
+    // Reads the graph's own file `rounds` times and returns the milliseconds of each.
+    reopen = rounds => {
+      const count = own.write_file(large, 0, 0) >>> 0, ptr = own.blood_alloc(count, 1) >>> 0
+      own.write_file(large, ptr, count)
+      const times = []
+      for (let i = 0; i < rounds; i++) {
+        const t0 = performance.now()
+        own.open_file(large, ptr, count)
+        times.push(performance.now() - t0)
+      }
+      own.blood_free(ptr, count)
+      return { bytes: count, times }
+    }
+  }
   return { module, instance: { exports } }
 }
 
@@ -149,4 +202,4 @@ const observer = new MutationObserver(() => {
 observer.observe(access, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
 
 await import('./host.js')
-if (params.has('bench')) (await import('./bench.js')).run(surface)
+if (params.has('bench')) (await import('./bench.js')).run(surface, rounds => reopen(rounds))

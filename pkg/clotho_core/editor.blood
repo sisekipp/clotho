@@ -109,12 +109,7 @@ pub fn Editor.check_link<N, E>(e: Editor<N, E>, from: Port, to: Port) fails { Re
 /// As [[Editor.check_link]], and then asks `rule` about the source node, its handle, the target node
 /// and its handle.
 pub fn Editor.check_link_if<N, E>(e: Editor<N, E>, from: Port, to: Port, rule: (Node<N>, Handle, Node<N>, Handle) -> bool) fails { Rejected } {
-    let .Some(a) = node_index(e.nodes, from.node) else { fail Rejected.UnknownPort { port: from } }
-    let .Some(b) = node_index(e.nodes, to.node) else { fail Rejected.UnknownPort { port: to } }
-    let .Some(x) = e.nodes[a].handle(from.handle) else { fail Rejected.UnknownPort { port: from } }
-    let .Some(y) = e.nodes[b].handle(to.handle) else { fail Rejected.UnknownPort { port: to } }
-    if x.kind != .Source || y.kind != .Target { fail Rejected.WrongDirection }
-    if a == b && !e.self_links { fail Rejected.SameNode }
+    let (a, x, b, y) = ends(e.nodes, e.self_links, from, to)?
     for old in e.edges { if old.from == from && old.to == to { fail Rejected.Exists { edge: old.id } } }
     if !rule(e.nodes[a], x, e.nodes[b], y) { fail Rejected.Refused }
 }

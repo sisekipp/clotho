@@ -359,3 +359,25 @@ priv fn holds_all(ids: [clotho_core.NodeId], wanted: [clotho_core.NodeId]) -> bo
     for id in wanted { if !holds(ids, id) { return false } }
     true
 }
+
+/// Replaces the graph and the view, see [[clotho_core.Editor.load]], and drops what the user is doing
+/// with the pointer: the same ids can now belong to other nodes.
+pub fn Flow.load<N, E>(mut f: Flow<N, E>, move doc: clotho_core.Document<N, E>) fails { clotho_core.BadDocument } {
+    f.editor.load(move doc)?
+    forget(mut f)
+}
+
+/// As [[Flow.load]], if `rule` agrees to every edge. See [[clotho_core.Editor.check_link_if]].
+pub fn Flow.load_if<N, E>(
+    mut f: Flow<N, E>, move doc: clotho_core.Document<N, E>,
+    rule: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> bool,
+) fails { clotho_core.BadDocument } {
+    f.editor.load_if(move doc, rule)?
+    forget(mut f)
+}
+
+priv fn forget<N, E>(mut f: Flow<N, E>) {
+    f.gesture = .Idle
+    f.through = .None
+    f.held_zoom = .None
+}

@@ -2,7 +2,7 @@
 // Run after build.sh: node examples/flow/web/replay.mjs [target/web/surface.wasm]
 import { readFile } from 'node:fs/promises'
 
-const EXPECTED = 305520248639953927n // REPLAY_DIGEST in replay_tests.blood
+const EXPECTED = 16173012758459894396n // REPLAY_DIGEST in replay_tests.blood
 const RESIZE = 2, MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7
 const CMD = 1, SHIFT = 2
 
@@ -29,6 +29,15 @@ step(KEY, CMD, 97, 0)
 drag(0, 80, 285, 80, 285)
 drag(0, 1150, 700, 1190, 740)
 drag(0, 194, 690, 194, 690)
+drag(0, 80, 400, 80, 400)
+const SAVE = 1, OPEN = 2 // what take_wanted returns
+if (e.take_wanted(handle) !== SAVE) throw Error('Save was not pressed')
+const size = e.write_file(handle, 0, 0), file = e.blood_alloc(size, 1)
+e.write_file(handle, file, size)
+drag(0, 80, 212, 80, 212)
+drag(0, 80, 436, 80, 436)
+if (e.take_wanted(handle) !== OPEN) throw Error('Open was not pressed')
+e.open_file(handle, file, size)
 
 const digest = BigInt.asUintN(64, e.state_digest(handle))
 console.log(digest === EXPECTED ? 'ok: both builds end in the same state' : `different end state: ${digest}, expected ${EXPECTED}`)

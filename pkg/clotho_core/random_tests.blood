@@ -121,3 +121,54 @@ test "10000 random edits, undos and redos keep the graph sound" {
     while e.history.undo.len() > steps { assert e.undo() }
     assert digest(e) == last
 }
+
+/// Changes, removes or doubles one value.
+priv fn damage(mut doc: Document<u64, u64>, mut d: Dice) {
+    let n = d.roll(doc.nodes.len())
+    let x = if doc.edges.is_empty() { 0 } else { d.roll(doc.edges.len()) }
+    let id = d.roll(doc.next_id + 2)
+    match d.roll(if doc.edges.is_empty() { 8 } else { 14 }) {
+        0 => { doc.nodes[n].id = NodeId { raw: id } }
+        1 => { let _ = doc.nodes.remove(n) ?? doc.nodes[n].clone() }
+        2 => doc.nodes.push(doc.nodes[n].clone())
+        3 => { doc.nodes[n].at.y = std.f32.NAN }
+        4 => { doc.nodes[n].size.h = 10.0 - d.roll(20).to_f32() }
+        5 => { doc.nodes[n].handles = some_handles(mut d) }
+        6 => { doc.view.zoom = d.roll(3).to_f32() }
+        7 => { doc.next_id = d.roll(5) }
+        8 => { doc.edges[x].id = EdgeId { raw: id } }
+        9 => { let _ = doc.edges.remove(x) ?? doc.edges[x].clone() }
+        10 => doc.edges.push(doc.edges[x].clone())
+        11 => { doc.edges[x].from.node = NodeId { raw: id } }
+        12 => { doc.edges[x].to.handle = d.roll(5).to_u32() }
+        _ => { doc.edges[x].to.node = NodeId { raw: id } }
+    }
+}
+
+test "a damaged document is refused without a trace or gives a valid graph" {
+    let d = Dice { seed: 11 }
+    let (good, bad) = (0u64, 0u64)
+    for _round in 0..200 {
+        let e = Editor.new<u64, u64>()
+        for _i in 0..60 { edit_somehow(mut e, mut d) }
+        if e.nodes.is_empty() || e.in_group() { continue }
+        let doc = e.save()
+        damage(mut doc, mut d)
+        let was = digest(e)
+        let ok = true
+        e.load(move doc) catch { _ => { ok = false } }
+        if ok {
+            good += 1
+            assert sound(e) && !e.can_undo()
+            for n in e.nodes { assert n.id.raw < e.next_id && valid_point(n.at) && valid_size(n.size) }
+            for x in e.edges { assert x.id.raw < e.next_id }
+            for _i in 0..10 { edit_somehow(mut e, mut d) }
+            assert sound(e)
+        } else {
+            bad += 1
+            assert digest(e) == was
+        }
+    }
+    // Both cases must come up often enough to mean something.
+    assert good > 40 && bad > 40
+}

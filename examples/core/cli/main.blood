@@ -1,6 +1,6 @@
 namespace core_example_cli
 
-pub fn main() fails { std.sys.IoError, clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownNode, clotho_core.GroupOpen } {
+pub fn main() fails { std.sys.IoError, clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownNode, clotho_core.GroupOpen, clotho_core.BadDocument } {
     provide { std.sys.Host } {
         let args = std.os.args()
         let lines = if args.len() > 0 && args[0] == "bench" { core_example.bench()? } else { core_example.tour()? }
