@@ -95,7 +95,7 @@ priv fn draw_map<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Si
         }
     }
     let r = map.rect_to_view(f.editor.viewport.rect_to_world(.{ x: 0.0, y: 0.0, w: area.w, h: area.h }))
-    let window = v.style(ui.Style { bg: .Some(f.colors.selected.with_alpha(0.12)), border: .Some(f.colors.selected), border_w: 1.0, radius: 2.0 })
+    let window = v.style(ui.Style { bg: .Some(f.colors.selected.with_alpha(0.05)), border: .Some(f.colors.selected), border_w: 1.0, radius: 2.0 })
     v.row("window", hung(r.x + r.w, r.y + r.h)) { mut v => v.rect("seen", ui.Box { style: window, w: .Fixed(r.w), h: .Fixed(r.h) }) }
 }
 
