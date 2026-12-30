@@ -122,6 +122,28 @@ And if your program creates the graph, it does not have to work out the position
 let _ = s.flow.editor.arrange(clotho_core.Layout { direction: .Right, gap: 40.0, layer_gap: 80.0 })
 ```
 
+### Saving and loading
+
+The graph becomes JSON and back in one line each. Clotho checks the text completely first: if anything is wrong, the error names the
+place and your graph stays as it was. Where the text goes is up to you.
+
+```blood
+let text = std.json.encode(s.flow.editor.save())
+s.flow.load(clotho_core.read_document<Task, Wire>(text)?)?
+```
+
+`Task` and `Wire` stand for your data in nodes and edges and need `@derive(std.Json)`. For edges without data, use an empty struct instead
+of `()`, which Blood cannot write as JSON. A loaded document is plain data, so you can bring an old file up to date before you load it:
+
+```blood
+let doc = clotho_core.read_document<Task, Wire>(text)?
+for i in 0..doc.nodes.len() { doc.nodes[i].size.w = 160.0 }
+s.flow.load(move doc)?
+```
+
+Loading keeps all ids, empties the selection and cannot be undone. The larger example has [Save and Open](examples/flow/files.blood), with
+file dialogs on macOS and in the browser.
+
 ## What it is
 
 - **One editor, web and desktop.** The same Blood code runs in a native window and in the browser. A test plays the same input into
@@ -139,7 +161,7 @@ let _ = s.flow.editor.arrange(clotho_core.Layout { direction: .Right, gap: 40.0,
 | [**Core**](openspec/changes/archive/2026-12-29-core-without-ui/proposal.md) | Graph, viewport, selection, undo | [Done](pkg/clotho_core) |
 | [**Canvas**](openspec/changes/archive/2026-12-30-canvas/proposal.md) | Custom nodes, handles, edges, pan and zoom | [Done](docs/canvas.md) |
 | [**Extras**](openspec/changes/archive/2026-12-30-canvas-extras/proposal.md) | Minimap, controls, automatic layout | [Done](docs/canvas.md#minimap-buttons-and-layout) |
-| [**Saving**](openspec/changes/save-and-load/proposal.md) | Write a graph as JSON and load it again | Planned |
+| [**Saving**](openspec/changes/save-and-load/proposal.md) | Write a graph as JSON and load it again | [Done](#saving-and-loading) |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
 prototype has to show that 500 nodes stay smooth, before there is an API to regret.

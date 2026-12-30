@@ -1,27 +1,34 @@
 /// What a graph is made of. An [[Editor]] owns these and lends them out for reading.
+/// The field names of `Node`, `Edge`, `Port` and `Handle` are also those of the saved [[Document]].
 namespace clotho_core
 
-/// Names one node of one editor for good: no other node ever gets the same id.
-@derive(Copy, Eq, Ord, Hash, Show)
+/// Names one node of one editor for good: no other node ever gets the same id. In JSON it is a number,
+/// so your own data may hold one.
+@derive(Copy, Eq, Ord, Hash, Show, std.Json)
+@std.Json(transparent: true)
 pub struct NodeId { priv raw: u64 }
 
 /// The id as a number, for example as a key in a user interface.
 pub fn NodeId.to_u64(id: NodeId) -> u64 { id.raw }
 
 /// Names one edge of one editor for good: no other edge ever gets the same id.
-@derive(Copy, Eq, Ord, Hash, Show)
+@derive(Copy, Eq, Ord, Hash, Show, std.Json)
+@std.Json(transparent: true)
 pub struct EdgeId { priv raw: u64 }
 
+/// The id as a number, for example for a message.
+pub fn EdgeId.to_u64(id: EdgeId) -> u64 { id.raw }
+
 /// Edges leave a node at a `Source` and arrive at a `Target`.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum HandleKind { Source, Target }
 
 /// A side of a node.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum Side { Left, Right, Top, Bottom }
 
 /// A place on a node's border where edges attach.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub struct Handle {
     /// Chosen by the application, unique within the node.
     pub id: u32
@@ -32,10 +39,11 @@ pub struct Handle {
 }
 
 /// One end of an edge.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Hash, Show, std.Json)
 pub struct Port { pub node: NodeId, pub handle: u32 }
 
 /// A node with the application's own `data`.
+@derive(std.Json)
 pub struct Node<N> {
     pub id: NodeId
     /// The top left corner in world units.
@@ -46,6 +54,7 @@ pub struct Node<N> {
 }
 
 /// An edge with the application's own `data`.
+@derive(std.Json)
 pub struct Edge<E> {
     pub id: EdgeId
     pub from: Port
@@ -113,6 +122,17 @@ priv fn check_handles(handles: [Handle]) fails { BadNode } {
         if !(h.along >= 0.0 && h.along <= 1.0) { fail BadNode.HandleOffSide { id: h.id } }
         for j in 0..i { if handles[j].id == h.id { fail BadNode.SameHandle { id: h.id } } }
     }
+}
+
+/// The two nodes and handles that an edge would connect, if it runs from a source to a target.
+priv fn ends<N>(nodes: [Node<N>], self_links: bool, from: Port, to: Port) -> (u64, Handle, u64, Handle) fails { Rejected } {
+    let .Some(a) = node_index(nodes, from.node) else { fail Rejected.UnknownPort { port: from } }
+    let .Some(b) = node_index(nodes, to.node) else { fail Rejected.UnknownPort { port: to } }
+    let .Some(x) = nodes[a].handle(from.handle) else { fail Rejected.UnknownPort { port: from } }
+    let .Some(y) = nodes[b].handle(to.handle) else { fail Rejected.UnknownPort { port: to } }
+    if x.kind != .Source || y.kind != .Target { fail Rejected.WrongDirection }
+    if a == b && !self_links { fail Rejected.SameNode }
+    (a, x, b, y)
 }
 
 priv fn check_geometry(at: Point, size: Size) fails { BadNode } {

@@ -1,0 +1,118 @@
+/// Saving and loading: the whole graph as one plain value.
+namespace clotho_core
+
+/// The format that this version writes. It changes when the meaning or the name of a field does.
+pub const FORMAT: u32 = 1
+
+/// Ids stay below 2^53, so that JavaScript reads them exactly and the next id always fits.
+priv const LAST_ID: u64 = 9007199254740991
+
+/// A graph as [[Editor.save]] hands it out and [[Editor.load]] takes it back. `std.json.encode` turns it
+/// into text if your data has a JSON form, and [[read_document]] reads that. Nothing checks it before it
+/// is loaded, so you may change it, for example to bring an old file up to date.
+@derive(std.Json)
+pub struct Document<N, E> {
+    pub format: u32
+    /// The id that the next node or edge gets. Loading raises it if it is in use.
+    pub next_id: u64 = 0
+    pub view: SavedView = SavedView {}
+    pub nodes: Vec<Node<N>>
+    pub edges: Vec<Edge<E>>
+}
+
+/// Where the world's origin shows, in view points, and the zoom.
+@derive(Copy, Eq, Show, std.Json)
+pub struct SavedView { pub x: f32 = 0.0, pub y: f32 = 0.0, pub zoom: f32 = 1.0 }
+
+/// Why a document cannot be loaded.
+@derive(Copy, Eq, Show)
+pub enum BadDocument {
+    /// A newer version of this package wrote it.
+    Newer { format: u32 }
+    /// The view is not finite, or its zoom is not above zero.
+    View
+    /// An id is zero or above 2^53 - 1.
+    Id { id: u64 }
+    /// Two nodes or two edges have this id.
+    SameId { id: u64 }
+    Node { id: NodeId, why: BadNode }
+    Edge { id: EdgeId, why: Rejected }
+}
+
+/// A newer version of this package wrote the text.
+@derive(Copy, Eq, Show)
+pub struct NewerFormat { pub format: u32 }
+
+/// All that [[read_document]] needs to know first.
+@derive(std.Json)
+priv struct Head { format: u32 }
+
+/// Reads a document from JSON. Fields it does not know are skipped.
+pub fn read_document<N: std.Json, E: std.Json>(text: str) -> Document<N, E> fails { std.json.Bad, NewerFormat } {
+    // Other fields may be missing in a newer format, and that would be a misleading error.
+    let head = std.json.decode<Head>(text)?
+    if head.format > FORMAT { fail NewerFormat { format: head.format } }
+    std.json.decode<Document<N, E>>(text)?
+}
+
+/// A copy of the whole graph and the view, without selection and history.
+pub fn Editor.save<N: std.Clone, E: std.Clone>(e: Editor<N, E>) -> Document<N, E> {
+    let at = e.viewport.offset()
+    Document<N, E> {
+        format: FORMAT
+        next_id: e.next_id
+        view: SavedView { x: at.x, y: at.y, zoom: e.viewport.zoom() }
+        nodes: e.nodes.clone()
+        edges: e.edges.clone()
+    }
+}
+
+/// Replaces graph and view by the document and empties selection and history. All ids stay the same.
+/// Zoom limits, undo limit and [[Editor.allow_self_links]] stay as they are. If anything in the
+/// document is wrong, nothing changes at all.
+pub fn Editor.load<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>) fails { BadDocument } {
+    e.load_if(move doc, { (_a: Node<N>, _x: Handle, _b: Node<N>, _y: Handle) -> bool => true })?
+}
+
+/// As [[Editor.load]], if `rule` agrees to every edge. See [[Editor.check_link_if]].
+pub fn Editor.load_if<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>, rule: (Node<N>, Handle, Node<N>, Handle) -> bool) fails { BadDocument } {
+    let Document { format, next_id, view: seen, nodes, edges } = move doc
+    if format > FORMAT { fail BadDocument.Newer { format } }
+    if !(valid_point(Point { x: seen.x, y: seen.y }) && std.f32.is_finite(seen.zoom) && seen.zoom > 0.0) { fail BadDocument.View }
+    // The editor finds everything by binary search.
+    nodes.sort_by_key { n => n.id.raw }
+    edges.sort_by_key { x => x.id.raw }
+    let after = std.num.max(check_ids(nodes, { n => n.id.raw })?, check_ids(edges, { x => x.id.raw })?) + 1
+    if next_id > LAST_ID + 1 { fail BadDocument.Id { id: next_id } }
+    for n in nodes {
+        check_geometry(n.at, n.size) catch { why => fail BadDocument.Node { id: n.id, why } }
+        check_handles(n.handles) catch { why => fail BadDocument.Node { id: n.id, why } }
+    }
+    let known = Map.new<(Port, Port), EdgeId>()
+    for x in edges {
+        let (a, from, b, to) = ends(nodes, e.self_links, x.from, x.to) catch { why => fail BadDocument.Edge { id: x.id, why } }
+        if known.get_cloned((x.from, x.to)) is .Some(edge) { fail BadDocument.Edge { id: x.id, why: .Exists { edge } } }
+        known.insert((x.from, x.to), x.id)
+        if !rule(nodes[a], from, nodes[b], to) { fail BadDocument.Edge { id: x.id, why: .Refused } }
+    }
+    e.nodes = move nodes
+    e.edges = move edges
+    e.next_id = std.num.max(next_id, after)
+    e.viewport = moved_to(e.viewport, seen)
+    e.clear_selection()
+    let limit = e.history.limit
+    e.history = new_history<N, E>()
+    e.history.limit = limit
+}
+
+/// Checks the ids of a sorted list and returns the highest, or 0 if the list is empty.
+priv fn check_ids<T>(xs: [T], id_of: T -> u64) -> u64 fails { BadDocument } {
+    let last: u64 = 0
+    for x in xs {
+        let id = id_of(x)
+        if id == 0 || id > LAST_ID { fail BadDocument.Id { id } }
+        if id == last { fail BadDocument.SameId { id } }
+        last = id
+    }
+    last
+}

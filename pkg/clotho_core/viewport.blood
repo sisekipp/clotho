@@ -14,6 +14,11 @@ pub struct Viewport {
 /// Zoom 1 with the world's origin in the top left corner. Zoom is limited to 0.1 through 4.
 pub fn Viewport.new() -> Viewport { Viewport { x: 0.0, y: 0.0, zoom: 1.0, min_zoom: 0.1, max_zoom: 4.0 } }
 
+/// `v` with this offset and zoom, brought into its limits as in [[Viewport.with_zoom_limits]].
+priv fn moved_to(v: Viewport, to: SavedView) -> Viewport {
+    Viewport { x: to.x, y: to.y, zoom: to.zoom, ..v }.with_zoom_limits(v.min_zoom, v.max_zoom)
+}
+
 /// Where the world's origin shows, in view points.
 pub fn Viewport.offset(v: Viewport) -> Point { Point { x: v.x, y: v.y } }
 
