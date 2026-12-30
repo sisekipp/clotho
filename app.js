@@ -1,5 +1,7 @@
 // Starts Blood's browser host and adds what it leaves out for a node canvas: modifier keys with the
-// pointer, Delete, Backspace and shortcuts, and pinching. All of it sits in front of the unchanged host.
+// pointer, Delete, Backspace and shortcuts, pinching, and fast drawing of many labels. All of it sits in front of the unchanged host.
+import { settle } from './bands.js'
+
 const MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7 // event kinds of ui.engine
 const CMD = 1, SHIFT = 2, ALT = 4, CTRL = 8 // its modifier bits
 const PINCH_GAIN = 2.2
@@ -31,6 +33,24 @@ WebAssembly.instantiate = async (...args) => {
     }
     surface.classList.toggle('light', !own.state_dark(handle))
     return done
+  }
+  // The host reads the shapes and texts of a frame before the characters. The last call is the moment to
+  // correct what it has read. `cap` is the room in the host's memory: nothing was copied if it is too small.
+  const planes = {}
+  for (const name of ['quads', 'strokes', 'runs', 'clips']) {
+    exports[`read_surface_${name}`] = (handle, ptr, cap) => {
+      const count = own[`read_surface_${name}`](handle, ptr, cap)
+      planes[name] = { ptr: ptr >>> 0, count: count >>> 0 <= cap ? count >>> 0 : 0 }
+      return count
+    }
+  }
+  exports.read_surface_text = (...args) => {
+    const none = { ptr: 0, count: 0 }
+    const { quads = none, strokes = none, runs = none, clips = none } = planes
+    // `?bands` keeps the layers as Blood made them, to compare the picture and the speed.
+    if (!params.has('bands')) settle(own.memory.buffer, quads, strokes, runs, clips)
+    for (const name in planes) delete planes[name]
+    return own.read_surface_text(...args)
   }
   if (params.has('bench')) exports.open_surface = own.open_large
   return { module, instance: { exports } }
