@@ -187,6 +187,12 @@ file dialogs on macOS and in the browser.
 | [**Extras**](openspec/changes/archive/2026-12-30-canvas-extras/proposal.md) | Minimap, controls, automatic layout | [Done](docs/canvas.md#minimap-buttons-and-layout) |
 | [**Saving**](openspec/changes/archive/2026-12-30-save-and-load/proposal.md) | Write a graph as JSON and load it again | [Done](#saving-and-loading) |
 | [**Copying and grid**](openspec/changes/archive/2026-12-30-copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | [Done](docs/canvas.md#copying-and-grid) |
+| [**Edges**](openspec/changes/edge-looks/proposal.md) | Shapes, arrowheads, labels, a look of its own, own drawing, reconnecting | Planned |
+| **Input** | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | Later |
+| **Nodes** | Resize with the mouse, size from the content, toolbar, lock or hide single nodes, bring to front | Later |
+| **Groups** | Nodes inside of nodes that move together | Later |
+| **Accessibility** | Reach nodes and edges with the keyboard and a screen reader | Later |
+| **First version** | A package to install, automatic tests, a guide, Safari, Firefox, Linux and Windows | Later |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
 prototype has to show that 500 nodes stay smooth, before there is an API to regret.
