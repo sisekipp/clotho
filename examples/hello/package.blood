@@ -1,0 +1,10 @@
+/// The smallest editor: two nodes to drag, connect and rename.
+Package {
+    name: "hello_example"
+    entry: "hello_example.main"
+    deps: [
+        Dep { name: "clotho" }
+        Dep { name: "clotho_core" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}
