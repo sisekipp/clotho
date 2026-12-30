@@ -1,9 +1,13 @@
 // Starts Blood's browser host and adds what it leaves out for a node canvas: modifier keys with the
-// pointer, Delete, Backspace and shortcuts, pinching, and fast drawing of many labels. All of it sits in front of the unchanged host.
+// pointer, the right and middle buttons, two fingers and long presses, Delete, Backspace, arrow keys and
+// shortcuts, pinching, and fast drawing of many labels. All of it sits in front of the unchanged host.
 import { settle } from './bands.js'
 
 const RESIZE = 2, MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7, ACTION = 17 // event kinds of ui.engine
-const CMD = 1, SHIFT = 2, ALT = 4, CTRL = 8 // its modifier bits
+const CMD = 1, SHIFT = 2, ALT = 4, CTRL = 8, REPEAT = 16, RIGHT = 1 << 16, MIDDLE = 2 << 16 // its modifier and button bits
+// The keys that the program gets with Cmd or Ctrl. The browser keeps all others, such as the one for a new
+// tab. Add those of your own shortcuts.
+const WITH_CMD = /^[acvxz]$/i, WITH_CMD_SHIFT = /^z$/i
 const PINCH_GAIN = 2.2
 const mac = /^(Mac|iP)/.test(navigator.platform)
 const params = new URLSearchParams(location.search)
@@ -61,10 +65,10 @@ WebAssembly.instantiate = async (...args) => {
     const held = kind === MOVE || kind === DOWN || kind === UP ? pointerMods : kind === KEY ? keyMods : 0
     let done = own.step_surface(handle, now, kind, mods | held, ...rest)
     if (kind === MOVE && scroll) {
-      const [dx, dy] = scroll
+      const [dx, dy, mods] = scroll
       scroll = null
       // Blood counts in 16ths of a point, and in the direction that the content moves.
-      done = own.step_surface(handle, now, SCROLL, 0, Math.round(-dx * 16), Math.round(-dy * 16), ...rest.slice(2))
+      done = own.step_surface(handle, now, SCROLL, mods, Math.round(-dx * 16), Math.round(-dy * 16), ...rest.slice(2))
     }
     surface.classList.toggle('light', !own.state_dark(handle))
     if (kind === RESIZE) size = [a, b]
@@ -120,17 +124,107 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
   window.addEventListener(type, e => { if (!passing) pointerMods = modsOf(e) }, { capture: true })
 }
 
+// Hands a pointer event with a button or modifiers of our choice to the host, which knows only the left one.
+function point(type, x, y, mods, id = pointerId) {
+  pointerMods = mods
+  pass(new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerId: id, clientX: x, clientY: y }))
+  pointerMods = 0
+}
+function rightClick(x, y) {
+  point('pointerdown', x, y, RIGHT)
+  point('pointerup', x, y, RIGHT)
+}
+const ours = e => surface.contains(e.target) && !isText(e.target)
+
+// This event covers the right button, Ctrl+click on a Mac and the menu key. For fingers, see below.
+window.addEventListener('contextmenu', e => {
+  if (!ours(e)) return
+  e.preventDefault()
+  if (e.pointerType !== 'touch') rightClick(e.clientX, e.clientY)
+}, { capture: true })
+
+// The middle button. Its movements reach the host like those of the left one.
+let middle = null
+window.addEventListener('pointerdown', e => {
+  if (passing || e.button !== 1 || !ours(e)) return
+  middle = e.pointerId
+  point('pointerdown', e.clientX, e.clientY, MIDDLE, middle)
+}, { capture: true })
+window.addEventListener('pointerup', e => {
+  if (passing || e.button !== 1 || middle !== e.pointerId) return
+  middle = null
+  pointerMods = MIDDLE
+}, { capture: true })
+// Otherwise browsers scroll the page with it.
+window.addEventListener('mousedown', e => { if (e.button === 1 && ours(e)) e.preventDefault() }, { capture: true })
+
+// Fingers. The first one works like a mouse. When a second one comes, what the first one began is canceled,
+// and both together drag with the middle button and turn the wheel. `Flow.update` zooms by exp(-0.0045)
+// per point of the wheel.
+const LONG_PRESS = 500, SLACK = 3, PER_POINT = 0.0045
+const fingers = new Map()
+let press = 0, pinch = null, spent = false // whether the fingers on the screen have done their work
+const between = () => {
+  const [a, b] = [...fingers.values()]
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, far: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }
+}
+function onFinger(e) {
+  if (passing || e.pointerType !== 'touch') return
+  const down = e.type === 'pointerdown', known = fingers.get(e.pointerId)
+  if (down ? !ours(e) : !known) return
+  if (down) {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, from: [e.clientX, e.clientY] })
+    clearTimeout(press)
+    if (fingers.size === 1) {
+      spent = false
+      press = setTimeout(() => {
+        spent = true
+        point('pointercancel', e.clientX, e.clientY, 0, e.pointerId)
+        rightClick(e.clientX, e.clientY)
+      }, LONG_PRESS)
+    } else if (fingers.size === 2) {
+      if (!spent) point('pointercancel', e.clientX, e.clientY, 0, fingers.keys().next().value)
+      spent = true
+      const m = between()
+      pinch = { far: m.far, turned: 0, id: e.pointerId, at: m }
+      point('pointerdown', m.x, m.y, MIDDLE, pinch.id)
+    }
+  } else if (e.type === 'pointermove') {
+    known.x = e.clientX; known.y = e.clientY
+    if (Math.hypot(known.x - known.from[0], known.y - known.from[1]) > SLACK) clearTimeout(press)
+    if (pinch && fingers.size === 2) {
+      const m = pinch.at = between()
+      const turn = -Math.log(m.far / pinch.far) / PER_POINT
+      scroll = [0, turn - pinch.turned, CMD]
+      pinch.turned = turn
+      point('pointermove', m.x, m.y, 0, pinch.id)
+      scroll = null
+    }
+  } else {
+    clearTimeout(press)
+    fingers.delete(e.pointerId)
+    if (pinch) {
+      point('pointerup', pinch.at.x, pinch.at.y, MIDDLE, pinch.id)
+      pinch = null
+    }
+  }
+  if (spent) e.stopImmediatePropagation()
+}
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+  window.addEventListener(type, onFinger, { capture: true })
+}
+
 const isText = node => node?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node?.tagName)
 // The host forwards only keys whose name is a single character. These are the codes of `ui.engine`.
-const NAMED = { Backspace: '\x7f', Delete: '\uF728' }
+const NAMED = { Backspace: '\x7f', Delete: '\uF728', ArrowUp: '\uF700', ArrowDown: '\uF701', ArrowLeft: '\uF702', ArrowRight: '\uF703' }
 
 window.addEventListener('keydown', e => {
   if (passing || e.defaultPrevented || e.isComposing || isText(e.target)) return
   const mods = modsOf(e)
-  const letter = (mods === CMD ? /^[acvxz]$/i : mods === (CMD | SHIFT) ? /^z$/i : /$^/).test(e.key) ? e.key.toLowerCase() : null
-  const key = letter ?? (mods === 0 ? NAMED[e.key] : null)
+  const letter = (mods === CMD ? WITH_CMD : mods === (CMD | SHIFT) ? WITH_CMD_SHIFT : /$^/).test(e.key) ? e.key.toLowerCase() : null
+  const key = letter ?? (mods === 0 || mods === SHIFT && e.key.startsWith('Arrow') ? NAMED[e.key] : null)
   if (!key) return
-  keyMods = mods
+  keyMods = mods | (e.repeat ? REPEAT : 0)
   // The host prevents the browser's own reaction only if the canvas owns the keyboard.
   const taken = pass(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
   keyMods = 0
@@ -153,7 +247,7 @@ window.addEventListener('wheel', e => {
     requestAnimationFrame(() => {
       const w = wheel
       wheel = null
-      scroll = [w.x, w.y]
+      scroll = [w.x, w.y, w.mods]
       pass(new PointerEvent('pointermove', { bubbles: true, isPrimary: true, pointerId, clientX: w.at[0], clientY: w.at[1] }))
       scroll = null
     })
@@ -161,6 +255,8 @@ window.addEventListener('wheel', e => {
   wheel.x += e.deltaX * gain
   wheel.y += e.deltaY * gain
   wheel.at = [e.clientX, e.clientY]
+  // For a program where the wheel pans, both a pinch and a wheel with Cmd or Ctrl have to zoom.
+  wheel.mods = e.ctrlKey || e.metaKey ? CMD : 0
 }, { capture: true, passive: false })
 
 // The host draws text fields as HTML inputs on top of everything, with one font size. Let their text grow
