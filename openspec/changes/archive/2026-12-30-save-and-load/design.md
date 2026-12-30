@@ -4,7 +4,7 @@
 
 Motivation and scope are in [proposal.md](proposal.md). In React Flow, [`toObject`](https://reactflow.dev/api-reference/types/react-flow-instance) returns nodes, edges and view as one object, and the [example for saving](https://v9.reactflow.dev/examples/save-and-restore/) puts it into the browser's storage and sets the parts again on loading. Clotho follows this, but checks what it loads.
 
-The [editor](../../../pkg/clotho_core/editor.blood) keeps its lists private, so that ids stay unique and no edge dangles. Loading therefore has to be part of the core.
+The [editor](../../../../pkg/clotho_core/editor.blood) keeps its lists private, so that ids stay unique and no edge dangles. Loading therefore has to be part of the core.
 
 ## Goals / Non-Goals
 

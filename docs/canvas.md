@@ -69,7 +69,7 @@ Tested: 8 more tests for the minimap and the buttons, and 10 for the [layout](..
 
 ## Saving and loading
 
-Measured on the same Mac mini with commit `b29fced`; the change behind it is [save-and-load](../openspec/changes/save-and-load/proposal.md).
+Measured on the same Mac mini with commit `b29fced`; the change behind it is [save-and-load](../openspec/changes/archive/2026-12-30-save-and-load/proposal.md).
 
 | What | Time | Goal |
 |---|---|---|
@@ -80,9 +80,9 @@ Measured on the same Mac mini with commit `b29fced`; the change behind it is [sa
 
 That file has 175 KB. The times in Chrome do not include drawing the next frame. `examples/core/cli bench` and `?bench` in the browser repeat them.
 
-Tested: the scenarios of the [spec](../openspec/changes/save-and-load/specs/saved-graph/spec.md) in the [core](../pkg/clotho_core/document_tests.blood), one of them against the fixed text of format 1; up to 200 random graphs with a [damaged value](../pkg/clotho_core/random_tests.blood) each; loading during a drag; [saving, opening and canceling](../examples/flow/desktop/files_tests.blood) on the desktop with fake dialogs; and download and file picker in Chromium on Linux. The native build read and wrote a file from the browser without changing a byte.
+Tested: the scenarios of the [spec](../openspec/specs/saved-graph/spec.md) in the [core](../pkg/clotho_core/document_tests.blood), one of them against the fixed text of format 1; up to 200 random graphs with a [damaged value](../pkg/clotho_core/random_tests.blood) each; loading during a drag; [saving, opening and canceling](../examples/flow/desktop/files_tests.blood) on the desktop with fake dialogs; and download and file picker in Chromium on Linux. The native build read and wrote a file from the browser without changing a byte.
 
-Not tested yet: the real file dialogs on the Mac.
+Tried by hand on the Mac: the real file dialogs. Not tested yet: those on Windows.
 
 ## What was tested
 
