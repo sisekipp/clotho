@@ -21,7 +21,7 @@ Motivation and scope are in `proposal.md`, the required behavior is in `specs/no
 - The search found no pinch gesture in the native window layers of `ui` for macOS, Linux and Windows.
 - `Style.scale` scales [only after layout](https://github.com/anomalyco/blood/blob/v0.0.26/pkg/ui/style.blood). The space taken up in the layout therefore stays the same.
 
-When this plan was written, the window, GPU output and the browser build were **not** tested yet. The [report](../../../docs/feasibility.md) covers them.
+When this plan was written, the window, GPU output and the browser build were **not** tested yet. The [report](../../../../docs/feasibility.md) covers them.
 
 ## Goals / Non-Goals
 

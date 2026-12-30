@@ -1,10 +1,10 @@
 # Feasibility: a node canvas on Blood's `ui`
 
-As of December 29, 2026, Blood 0.0.26, commit `e48f9b9`. The change behind it is [canvas-feasibility](../openspec/changes/canvas-feasibility/proposal.md), the prototype is in [spikes/canvas](https://github.com/sisekipp/clotho/blob/d3a9c7e/spikes/canvas/README.md).
+As of December 29, 2026, Blood 0.0.26, commit `e48f9b9`. The change behind it is [canvas-feasibility](../openspec/changes/archive/2026-12-30-canvas-feasibility/proposal.md), the prototype is in [spikes/canvas](https://github.com/sisekipp/clotho/blob/d3a9c7e/spikes/canvas/README.md).
 
 ## Result
 
-**Go on with limitations.** A node editor on `ui` works on the desktop and in the browser with the same code. On the desktop it is fast enough. In Chrome, zooming and dragging miss the target: in the last round, the 95th percentile of the gap between frames was 20 to 21 ms instead of at most 16.7 ms. By the [decision rule in the design](../openspec/changes/canvas-feasibility/design.md) (16.7 to 33 ms), that means: go on, but with this limitation.
+**Go on with limitations.** A node editor on `ui` works on the desktop and in the browser with the same code. On the desktop it is fast enough. In Chrome, zooming and dragging miss the target: in the last round, the 95th percentile of the gap between frames was 20 to 21 ms instead of at most 16.7 ms. By the [decision rule in the design](../openspec/changes/archive/2026-12-30-canvas-feasibility/design.md) (16.7 to 33 ms), that means: go on, but with this limitation.
 
 The cause in Chrome is not known. During the last round, another program was running on the Mac that probably put load on the GPU. An undisturbed run is still missing.
 

@@ -22,7 +22,7 @@
 ## 4. Edges
 
 - [x] 4.1 Distribute edges over drawing surfaces in groups of at most 16 and leave out invisible ones; done when a test with 600 visible edges reports no dropped strokes
-- [ ] 4.2 Draw handles and a preview while connecting; done when connecting works in tests and by hand on both platforms
+- [x] 4.2 Draw handles and a preview while connecting; done when connecting works in tests and by hand on both platforms
 
 ## 5. Measure and decide
 

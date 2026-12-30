@@ -29,7 +29,7 @@
 
 ## 5. Completion
 
-- [ ] 5.1 Finish the example with a text field, a button and typed handles; done when it was used by hand on the Mac and in Chrome
+- [x] 5.1 Finish the example with a text field, a button and typed handles; done when it was used by hand on the Mac and in Chrome
 - [x] 5.2 Add a short introduction to the README; done when the code shown compiles unchanged
 - [x] 5.3 Remove the prototype in `spikes/canvas` and adjust references; done when `blood check` passes and no link leads nowhere
 
