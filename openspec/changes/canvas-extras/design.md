@@ -66,6 +66,8 @@ The method is the usual one for directed graphs ([Sugiyama and others](https://e
 5. Place each node as close to the average of its neighbors as the distances allow.
 6. Put the parts next to each other and move everything so that the top left corner of the graph stays where it was.
 
+Steps 4 and 5 take into account where on the node an edge attaches. Otherwise, the nodes in front of a node with two inputs could stand in the wrong order, although no edge crosses between the layers. Handles on a side that does not face another layer count for the order only: used for the position, they would turn a chain into a staircase.
+
 With equal values, the order of the graph decides. Calculations use only basic arithmetic, so desktop and browser get the same result.
 
 All moves happen in one group of the history. If the application has already opened a group, they become part of it, as with a drag.
@@ -87,7 +89,7 @@ Run with Blood 0.0.26 on Linux without a window, in a throwaway copy of the canv
 
 Only read in the source code: the browser adapter draws neither triangles nor icons.
 
-Not tested: what the minimap costs in Chrome, how the lines look at small sizes, and how long the layout takes for 500 nodes.
+At the time of planning, what the minimap costs in Chrome, how the lines look at small sizes, and how long the layout takes for 500 nodes were still untested. The results are in [docs/canvas.md](../../../docs/canvas.md#minimap-buttons-and-layout).
 
 ## Risks / Trade-offs
 

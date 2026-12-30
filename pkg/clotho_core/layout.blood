@@ -1,0 +1,458 @@
+/// Arranges a graph in layers along its edges, in the way of Sugiyama: break cycles, assign layers,
+/// order each layer so that few edges cross, then place the nodes.
+namespace clotho_core
+
+/// Which way the edges point after [[Editor.arrange]].
+@derive(Copy, Eq, Show)
+pub enum Direction { Right, Down }
+
+/// How to arrange a graph, in world units.
+@derive(Copy, Eq, Show)
+pub struct Layout {
+    pub direction: Direction = Direction.Right
+    /// The least distance between nodes of the same layer.
+    pub gap: f32 = 40.0
+    /// The distance between layers, and between parts of the graph that no edge connects.
+    pub layer_gap: f32 = 80.0
+}
+
+/// Moves all nodes so that every edge points in the direction of `how`, except where edges form a cycle.
+/// The top left corner of the graph stays. The whole move is one step for undo, or part of the open
+/// group. Returns false if every node already is in its place.
+pub fn Editor.arrange<N, E>(mut e: Editor<N, E>, how: Layout) -> bool {
+    let .Some(old) = e.bounds() else { return false }
+    let spots = arranged(e, how)
+    let moves: Vec<(NodeId, Point)> = []
+    for i in 0..e.nodes.len() {
+        let at = Point { x: old.x + spots[i].x, y: old.y + spots[i].y }
+        check_geometry(at, e.nodes[i].size) catch { _ => return false }
+        if at != e.nodes[i].at { moves.push((e.nodes[i].id, at)) }
+    }
+    if moves.is_empty() { return false }
+    let own = !e.in_group()
+    if own { e.begin() catch { _ => {} } }
+    for m in moves { e.move_node(m.0, m.1) catch { _ => {} } }
+    if own { let _ = e.commit() }
+    true
+}
+
+/// How often [[order_layers]] and [[place_layers]] go back and forth.
+priv const PASSES: u32 = 8
+/// Edges over several layers get placeholders in between, but not more than this in total.
+priv const MOST_PLACEHOLDERS: u64 = 20000
+/// Marks a [[Slot]] as a placeholder.
+priv const NO_NODE: u64 = 18446744073709551615
+
+/// A node or a placeholder in a layer.
+@derive(Copy)
+priv struct Slot { node: u64, layer: u64, breadth: f32 }
+
+/// Where an edge begins or ends at the border of a node, across the direction: from 0 through `STEPS`.
+/// The first and the last place are for handles on the sides that do not face another layer.
+priv const STEPS: u64 = 42
+
+/// An edge between nodes, by index, with its place at either end.
+@derive(Copy)
+priv struct Arc { from: u64, to: u64, out: u64, into: u64 }
+
+/// One end of an edge as its [[Slot]] sees it: the slot at the other end, and the places here and there.
+@derive(Copy)
+priv struct End { other: u64, here: u64, there: u64 }
+
+/// One connected part of the graph. All lists hold indices into `slots`.
+priv struct Part {
+    slots: Vec<Slot>
+    /// Neighbors in the layer before and after.
+    before: Vec<Vec<End>>
+    after: Vec<Vec<End>>
+    layers: Vec<Vec<u64>>
+}
+
+priv fn least(gap: f32) -> f32 { if std.f32.is_finite(gap) && gap > 0.0 { gap } else { 0.0 } }
+
+/// The new place of each node, by index, with the top left corner of the graph at zero.
+priv fn arranged<N, E>(e: Editor<N, E>, how: Layout) -> Vec<Point> {
+    let n = e.nodes.len()
+    let gap = least(how.gap)
+    let layer_gap = least(how.layer_gap)
+    let arcs = acyclic(n, arcs_of(e, how.direction))
+    let layer = layers_of(n, arcs)
+    let (part, parts) = parts_of(n, arcs)
+    // `x` runs along the edges and `y` across, whatever the direction. The end turns it.
+    let sizes: Vec<Size> = [if how.direction == .Right { m.size } else { Size { w: m.size.h, h: m.size.w } } for m in e.nodes]
+    let spots: Vec<Point> = [Point { x: 0.0, y: 0.0 } for _i in 0..n]
+    let extent: Vec<Size> = []
+    let members: Vec<Vec<u64>> = [[] for _i in 0..parts]
+    for i in 0..n { members[part[i]].push(i) }
+    let arcs_in: Vec<Vec<Arc>> = [[] for _i in 0..parts]
+    for a in arcs { arcs_in[part[a.from]].push(a) }
+    for p in 0..parts {
+        let g = part_graph(members[p], arcs_in[p], layer, sizes)
+        order_layers(mut g)
+        extent.push(place_layers(g, sizes, gap, layer_gap, mut spots))
+    }
+    let corners = shelves(extent, std.f32.max(gap, layer_gap))
+    for i in 0..n {
+        let c = corners[part[i]]
+        spots[i] = Point { x: spots[i].x + c.x, y: spots[i].y + c.y }
+    }
+    if how.direction == .Down { for i in 0..n { spots[i] = Point { x: spots[i].y, y: spots[i].x } } }
+    to_origin(mut spots)
+    spots
+}
+
+priv fn to_origin(mut spots: Vec<Point>) {
+    if spots.is_empty() { return }
+    let low = spots[0]
+    for p in spots { low = Point { x: std.f32.min(low.x, p.x), y: std.f32.min(low.y, p.y) } }
+    for i in 0..spots.len() { spots[i] = Point { x: spots[i].x - low.x, y: spots[i].y - low.y } }
+}
+
+/// From where to where edges lead, by node index, each pair once.
+priv fn arcs_of<N, E>(e: Editor<N, E>, direction: Direction) -> Vec<Arc> {
+    let arcs: Vec<Arc> = []
+    let known = Set.new<(u64, u64)>()
+    for x in e.edges {
+        let .Some(a) = node_index(e.nodes, x.from.node) else { continue }
+        let .Some(b) = node_index(e.nodes, x.to.node) else { continue }
+        if a == b || known.contains((a, b)) { continue }
+        known.insert((a, b))
+        arcs.push(Arc { from: a, to: b, out: spot_of(e.nodes[a], x.from.handle, direction), into: spot_of(e.nodes[b], x.to.handle, direction) })
+    }
+    arcs
+}
+
+priv fn spot_of<N>(n: Node<N>, handle: u32, direction: Direction) -> u64 {
+    let .Some(h) = n.handle(handle) else { return STEPS / 2 }
+    let along = 1 + (std.f32.max(0.0, std.f32.min(1.0, h.along)) * (STEPS - 2).to_f32()).to_u64()
+    match h.side {
+        .Left => if direction == .Right { along } else { 0 }
+        .Right => if direction == .Right { along } else { STEPS }
+        .Top => if direction == .Right { 0 } else { along }
+        .Bottom => if direction == .Right { STEPS } else { along }
+    }
+}
+
+priv fn out_of(n: u64, arcs: [Arc]) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = [[] for _i in 0..n]
+    for a in arcs { out[a.from].push(a.to) }
+    out
+}
+
+/// Turns around every arc that leads back to where a walk through the graph came from.
+priv fn acyclic(n: u64, move arcs: Vec<Arc>) -> Vec<Arc> {
+    let out = out_of(n, arcs)
+    let has_source: Vec<bool> = [false for _i in 0..n]
+    for a in arcs { has_source[a.to] = true }
+    // 0 is new, 1 on the current path, 2 finished.
+    let state: Vec<u32> = [0 for _i in 0..n]
+    let next: Vec<u64> = [0 for _i in 0..n]
+    let back = Set.new<(u64, u64)>()
+    let path: Vec<u64> = []
+    // Begin where nothing leads to, so that a cycle is entered from outside.
+    for round in 0..2u32 {
+        for start in 0..n {
+            if state[start] != 0 || (round == 0 && has_source[start]) { continue }
+            state[start] = 1
+            path.push(start)
+            while !path.is_empty() {
+                let at = path[path.len() - 1]
+                if next[at] == out[at].len() {
+                    state[at] = 2
+                    let _ = path.pop() ?? 0
+                    continue
+                }
+                let to = out[at][next[at]]
+                next[at] += 1
+                if state[to] == 1 { back.insert((at, to)) }
+                if state[to] == 0 { state[to] = 1; path.push(to) }
+            }
+        }
+    }
+    [if back.contains((a.from, a.to)) { Arc { from: a.to, to: a.from, out: a.into, into: a.out } } else { a } for a in arcs]
+}
+
+/// The layer of each node: right after its furthest predecessor. Nodes without one stand right before
+/// their nearest successor.
+priv fn layers_of(n: u64, arcs: [Arc]) -> Vec<u64> {
+    let out = out_of(n, arcs)
+    let open: Vec<u64> = [0 for _i in 0..n]
+    for a in arcs { open[a.to] += 1 }
+    let first: Vec<bool> = [k == 0 for k in open]
+    let ready: Vec<u64> = [i for i in 0..n if first[i]]
+    let layer: Vec<u64> = [0 for _i in 0..n]
+    let i: u64 = 0
+    while i < ready.len() {
+        let at = ready[i]
+        for to in out[at] {
+            layer[to] = std.num.max(layer[to], layer[at] + 1)
+            open[to] -= 1
+            if open[to] == 0 { ready.push(to) }
+        }
+        i += 1
+    }
+    for i in 0..n {
+        if !first[i] || out[i].is_empty() { continue }
+        let nearest = layer[out[i][0]]
+        for to in out[i] { nearest = std.num.min(nearest, layer[to]) }
+        layer[i] = nearest - 1
+    }
+    layer
+}
+
+/// Which connected part each node belongs to, and how many there are.
+priv fn parts_of(n: u64, arcs: [Arc]) -> (Vec<u64>, u64) {
+    let near = out_of(n, arcs)
+    for a in arcs { near[a.to].push(a.from) }
+    let part: Vec<u64> = [NO_NODE for _i in 0..n]
+    let count: u64 = 0
+    let todo: Vec<u64> = []
+    for start in 0..n {
+        if part[start] != NO_NODE { continue }
+        part[start] = count
+        todo.push(start)
+        while !todo.is_empty() {
+            let at = todo.pop() catch { _ => break }
+            for to in near[at] { if part[to] == NO_NODE { part[to] = count; todo.push(to) } }
+        }
+        count += 1
+    }
+    (part, count)
+}
+
+/// Collects a part in layers from 0, in the order of the graph.
+priv fn part_graph(members: [u64], arcs: [Arc], layer: [u64], sizes: [Size]) -> Part {
+    let g = Part { slots: [], before: [], after: [], layers: [] }
+    let low = layer[members[0]]
+    for i in members { low = std.num.min(low, layer[i]) }
+    let slot_of = Map.new<u64, u64>()
+    for i in members {
+        slot_of.insert(i, g.slots.len())
+        add_slot(mut g, Slot { node: i, layer: layer[i] - low, breadth: sizes[i].h })
+    }
+    let extra: u64 = 0
+    for a in arcs {
+        let from = slot_of.get(a.from) ?? 0
+        let to = slot_of.get(a.to) ?? 0
+        let out = a.out
+        let span = g.slots[to].layer - g.slots[from].layer
+        extra += span - 1
+        // Without placeholders, the edge has no say in the order of the layers.
+        if extra > MOST_PLACEHOLDERS && span > 1 { extra -= span - 1; continue }
+        for l in g.slots[from].layer + 1..g.slots[to].layer {
+            let s = g.slots.len()
+            add_slot(mut g, Slot { node: NO_NODE, layer: l, breadth: 0.0 })
+            join(mut g, Arc { from, to: s, out, into: STEPS / 2 })
+            from = s
+            out = STEPS / 2
+        }
+        join(mut g, Arc { from, to, out, into: a.into })
+    }
+    for i in 0..g.slots.len() { g.after[i].sort_unstable_by { a, b => a.here.cmp(b.here) } }
+    g
+}
+
+priv fn add_slot(mut g: Part, s: Slot) {
+    while g.layers.len() <= s.layer { g.layers.push([]) }
+    g.layers[s.layer].push(g.slots.len())
+    g.slots.push(s)
+    g.before.push([])
+    g.after.push([])
+}
+
+priv fn join(mut g: Part, a: Arc) {
+    g.after[a.from].push(End { other: a.to, here: a.out, there: a.into })
+    g.before[a.to].push(End { other: a.from, here: a.into, there: a.out })
+}
+
+/// The place of the other end in its layer, counted in places at nodes.
+priv fn place_in(rank: [u64], e: End) -> u64 { rank[e.other] * (STEPS + 1) + e.there }
+
+/// Sorts each layer by where the neighbors stand, back and forth, and keeps the best order seen.
+priv fn order_layers(mut g: Part) {
+    let count = g.layers.len()
+    if count < 2 { return }
+    let rank: Vec<u64> = [0 for _s in g.slots]
+    for l in g.layers { set_ranks(mut rank, l) }
+    let best = crossings(g, rank)
+    let kept: Vec<Vec<u64>> = [copied(l) for l in g.layers]
+    for pass in 0..PASSES {
+        if best == 0 { break }
+        for step in 1..count {
+            let l = if pass % 2 == 0 { step } else { count - 1 - step }
+            let keyed: Vec<(f32, u64, u64)> = []
+            for s in g.layers[l] {
+                let near = if pass % 2 == 0 { mean_rank(g.before[s], rank) } else { mean_rank(g.after[s], rank) }
+                keyed.push((near ?? (rank[s] * (STEPS + 1) + STEPS / 2).to_f32(), rank[s], s))
+            }
+            // The old rank decides between equals, so the result does not depend on the sorting method.
+            keyed.sort_unstable_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) } }
+            g.layers[l] = [k.2 for k in keyed]
+            set_ranks(mut rank, g.layers[l])
+        }
+        let now = crossings(g, rank)
+        if now < best {
+            best = now
+            kept = [copied(l) for l in g.layers]
+        }
+    }
+    g.layers = move kept
+}
+
+priv fn copied(xs: [u64]) -> Vec<u64> { [x for x in xs] }
+
+priv fn set_ranks(mut rank: Vec<u64>, layer: [u64]) { for i in 0..layer.len() { rank[layer[i]] = i } }
+
+priv fn mean_rank(near: [End], rank: [u64]) -> Option<f32> {
+    if near.is_empty() { return .None }
+    let sum: f32 = 0.0
+    for s in near { sum += place_in(rank, s).to_f32() }
+    .Some(sum / near.len().to_f32())
+}
+
+/// How many pairs of edges between neighboring layers cross.
+priv fn crossings(g: Part, rank: [u64]) -> u64 {
+    let total: u64 = 0
+    for l in 0..g.layers.len() - 1 {
+        // Counts, per place in the next layer, the ends seen so far, in a Fenwick tree.
+        let size = g.layers[l + 1].len() * (STEPS + 1)
+        let tree: Vec<u64> = [0 for _i in 0..size + 1]
+        let seen: u64 = 0
+        for s in g.layers[l] {
+            let ends = g.after[s]
+            let i: u64 = 0
+            while i < ends.len() {
+                // Edges from the same place do not cross each other.
+                let same = i
+                while same < ends.len() && ends[same].here == ends[i].here {
+                    let at = place_in(rank, ends[same]) + 1
+                    let up_to: u64 = 0
+                    while at > 0 { up_to += tree[at]; at -= low_bit(at) }
+                    total += seen - up_to
+                    same += 1
+                }
+                for k in i..same {
+                    let at = place_in(rank, ends[k]) + 1
+                    while at <= size { tree[at] += 1; at += low_bit(at) }
+                }
+                seen += same - i
+                i = same
+            }
+        }
+    }
+    total
+}
+
+priv fn low_bit(i: u64) -> u64 { i & (i ^ (i - 1)) }
+
+/// Writes where the nodes of a part go and returns how much room it takes, from zero.
+priv fn place_layers(g: Part, sizes: [Size], gap: f32, layer_gap: f32, mut spots: Vec<Point>) -> Size {
+    // The middle of each slot across the layers.
+    let mid: Vec<f32> = [0.0 for _s in g.slots]
+    for l in g.layers { settle(g, l, gap, mut mid, { _s => .None }) }
+    let count = g.layers.len()
+    for pass in 0..PASSES {
+        for step in 0..count {
+            let l = if pass % 2 == 0 { step } else { count - 1 - step }
+            let want: Vec<Option<f32>> = [if pass % 2 == 0 { mean_mid(g, s, g.before[s], mid) } else { mean_mid(g, s, g.after[s], mid) } for s in g.layers[l]]
+            settle(g, g.layers[l], gap, mut mid, { i => want[i] })
+        }
+    }
+    // From the topmost to the lowest border of a node.
+    let across: Option<(f32, f32)> = .None
+    let along: f32 = 0.0
+    let end: f32 = 0.0
+    for l in g.layers {
+        let deep: f32 = 0.0
+        for s in l {
+            let node = g.slots[s].node
+            if node == NO_NODE { continue }
+            let top = mid[s] - sizes[node].h * 0.5
+            spots[node] = Point { x: along, y: top }
+            deep = std.f32.max(deep, sizes[node].w)
+            let bottom = top + sizes[node].h
+            across = .Some(if across is .Some(v) { (std.f32.min(v.0, top), std.f32.max(v.1, bottom)) } else { (top, bottom) })
+        }
+        end = along + deep
+        along = end + layer_gap
+    }
+    let (base, high) = across ?? (0.0, 0.0)
+    for s in g.slots { if s.node != NO_NODE { spots[s.node] = Point { x: spots[s.node].x, y: spots[s.node].y - base } } }
+    Size { w: end, h: high - base }
+}
+
+/// Where a slot should be for straight edges to its neighbors.
+priv fn mean_mid(g: Part, at: u64, near: [End], mid: [f32]) -> Option<f32> {
+    if near.is_empty() { return .None }
+    let sum: f32 = 0.0
+    for s in near { sum += mid[s.other] + off_middle(g.slots[s.other], s.there) - off_middle(g.slots[at], s.here) }
+    .Some(sum / near.len().to_f32())
+}
+
+/// How far a place is from the middle of the slot. Places on the other sides count as the middle, or a
+/// chain of such nodes would become a staircase.
+priv fn off_middle(s: Slot, place: u64) -> f32 {
+    if place == 0 || place == STEPS { 0.0 } else { ((place - 1).to_f32() / (STEPS - 2).to_f32() - 0.5) * s.breadth }
+}
+
+/// Several slots in a row that stand as close together as they may.
+@derive(Copy)
+priv struct Block { sum: f32, count: f32, slots: u64 }
+
+/// Puts each slot of a layer as near as possible to where it wants to be, in the given order and with
+/// the least distances. Slots without a wish stay where they are, if they can.
+priv fn settle(g: Part, layer: [u64], gap: f32, mut mid: Vec<f32>, want: |u64| -> Option<f32>) {
+    // Without the distances, the task is to find the nearest rising sequence: merge neighbors that
+    // are in the wrong order into a block at their average, until there are none.
+    let shift: Vec<f32> = []
+    let at: f32 = 0.0
+    let blocks: Vec<Block> = []
+    for i in 0..layer.len() {
+        let s = layer[i]
+        if i > 0 {
+            let (a, b) = (g.slots[layer[i - 1]], g.slots[s])
+            let between = if a.node == NO_NODE || b.node == NO_NODE { gap * 0.5 } else { gap }
+            at += a.breadth * 0.5 + between + b.breadth * 0.5
+        }
+        shift.push(at)
+        let block = Block { sum: (want(i) ?? mid[s]) - at, count: 1.0, slots: 1 }
+        while !blocks.is_empty() {
+            let last = blocks[blocks.len() - 1]
+            if last.sum / last.count <= block.sum / block.count { break }
+            block = Block { sum: last.sum + block.sum, count: last.count + block.count, slots: last.slots + block.slots }
+            let _ = blocks.pop() catch { _ => break }
+        }
+        blocks.push(block)
+    }
+    let i: u64 = 0
+    for b in blocks {
+        for _k in 0..b.slots {
+            mid[layer[i]] = b.sum / b.count + shift[i]
+            i += 1
+        }
+    }
+}
+
+/// Puts the parts next to each other in rows, about as wide as high.
+priv fn shelves(extent: [Size], gap: f32) -> Vec<Point> {
+    let area: f32 = 0.0
+    let widest: f32 = 0.0
+    for s in extent {
+        area += (s.w + gap) * (s.h + gap)
+        widest = std.f32.max(widest, s.w)
+    }
+    let width = std.f32.max(widest, std.f32.sqrt(area))
+    let corners: Vec<Point> = []
+    let at = Point { x: 0.0, y: 0.0 }
+    let high: f32 = 0.0
+    for s in extent {
+        if at.x > 0.0 && at.x + s.w > width {
+            at = Point { x: 0.0, y: at.y + high + gap }
+            high = 0.0
+        }
+        corners.push(at)
+        at = Point { x: at.x + s.w + gap, y: at.y }
+        high = std.f32.max(high, s.h)
+    }
+    corners
+}

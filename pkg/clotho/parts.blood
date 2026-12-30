@@ -1,0 +1,176 @@
+/// What lies on top of a canvas: the minimap and the buttons.
+namespace clotho
+
+/// Where a part of the canvas sits.
+@derive(Copy, Eq, Show)
+pub enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
+
+priv const MAP: clotho_core.Size = clotho_core.Size { w: 180.0, h: 120.0 }
+priv const BUTTON: f32 = 28.0
+/// Between a part and the border of the canvas, and between a part's border and what it shows.
+priv const MARGIN: f32 = 12.0
+priv const PADDING: f32 = 6.0
+/// A drawing surface of `ui` holds this many strokes.
+priv const SHEET: u64 = 256
+/// The smallest a node gets in the minimap.
+priv const SPECK: f32 = 1.5
+priv const ZOOM_STEP: f32 = 1.2
+priv const FIT_PADDING: f32 = 40.0
+
+/// A small overview of the whole graph that also moves the view. Call it in the body of a [[canvas]],
+/// after the nodes, with the same `area` and `wrap`.
+@inline
+pub fn minimap<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, corner: Corner, wrap: |Msg| -> M) {
+    let canvas = v.scope_id()
+    let slot = v.open_row("minimap", cornered(area, corner, MAP))
+    defer v.end(move slot)
+    let panel = v.open_stack("map", panel(f, mut v, MAP))
+    draw_map(f, mut v, area)
+    v.end(move panel)
+    v.on_input_masked(map_wanted(f)) { move ev =>
+        match read_map(ev, area, canvas) { .Some(m) => .Send(wrap(m)), .None => .Pass }
+    }
+}
+
+/// Buttons to zoom in and out, to show everything, and to lock the graph. Call it in the body of a
+/// [[canvas]], after the nodes, with the same `area` and `wrap`.
+pub fn controls<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, corner: Corner, wrap: |Msg| -> M) {
+    let size = clotho_core.Size { w: BUTTON, h: BUTTON * 4.0 }
+    let slot = v.open_row("controls", cornered(area, corner, size))
+    defer v.end(move slot)
+    let bar = v.open_col("bar", panel(f, mut v, size))
+    defer v.end(move bar)
+    let at = middle(area)
+    let view = f.editor.viewport
+    knob(f, mut v, "Zoom in", .Plus, view.zoomed(at, ZOOM_STEP) != view, wrap(Msg.Zoom { at, by: ZOOM_STEP }))
+    knob(f, mut v, "Zoom out", .Minus, view.zoomed(at, 1.0 / ZOOM_STEP) != view, wrap(Msg.Zoom { at, by: 1.0 / ZOOM_STEP }))
+    knob(f, mut v, "Fit", .Frame, !f.editor.nodes().is_empty(), wrap(Msg.Fit { area }))
+    knob(f, mut v, if f.view_only { "Unlock" } else { "Lock" }, if f.view_only { .Locked } else { .Open }, true, wrap(Msg.Lock))
+}
+
+priv fn middle(area: clotho_core.Size) -> clotho_core.Point { .{ x: area.w * 0.5, y: area.h * 0.5 } }
+
+/// A box that pushes something of size `size` into a corner of the canvas.
+priv fn cornered(area: clotho_core.Size, corner: Corner, size: clotho_core.Size) -> ui.Box {
+    match corner {
+        .TopLeft => hung(MARGIN + size.w, MARGIN + size.h)
+        .TopRight => hung(area.w - MARGIN, MARGIN + size.h)
+        .BottomLeft => hung(MARGIN + size.w, area.h - MARGIN)
+        .BottomRight => hung(area.w - MARGIN, area.h - MARGIN)
+    }
+}
+
+priv fn panel<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, size: clotho_core.Size) -> ui.Box {
+    let style = v.style(ui.Style { bg: .Some(f.colors.panel), border: .Some(f.colors.panel_border), border_w: 1.0, radius: 6.0, clip_children: true })
+    ui.Box { style, w: .Fixed(size.w), h: .Fixed(size.h) }
+}
+
+/// The part of the world that the minimap shows: all nodes and the visible part. While someone drags in
+/// it, it stays as it was, or the place under the pointer would keep running away.
+priv fn map_view<N, E>(f: Flow<N, E>, area: clotho_core.Size) -> clotho_core.Viewport {
+    if f.gesture is .Map { shown, .. } { return shown }
+    let all = f.editor.viewport.rect_to_world(.{ x: 0.0, y: 0.0, w: area.w, h: area.h })
+    for n in f.editor.nodes() { all = all.union(world_rect(f, n)) }
+    clotho_core.Viewport.new().with_zoom_limits(0.000001, 1.0).fitted(all, MAP, PADDING)
+}
+
+priv fn draw_map<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size) {
+    let map = map_view(f, area)
+    let nodes = f.editor.nodes()
+    let n = nodes.len()
+    for i in 0..(n + SHEET - 1) / SHEET {
+        let first = i * SHEET
+        let last = std.num.min(first + SHEET, n)
+        v.stack_at("nodes", i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.canvas_static("sheet", ui.Size { w: MAP.w, h: MAP.h }) { mut c =>
+                for j in first..last {
+                    // A box per node would be a lot of layout. A line as thick as the node is high looks the same.
+                    let r = map.rect_to_view(world_rect(f, nodes[j]))
+                    let w = std.f32.max(r.w, SPECK)
+                    let y = r.y + r.h * 0.5
+                    let ink = if f.editor.is_node_selected(nodes[j].id) { f.colors.selected } else { f.colors.handle }
+                    c.line(pt(.{ x: r.x, y }), pt(.{ x: r.x + w, y }), stroke(ink, std.f32.max(r.h, SPECK)))
+                }
+            }
+        }
+    }
+    let r = map.rect_to_view(f.editor.viewport.rect_to_world(.{ x: 0.0, y: 0.0, w: area.w, h: area.h }))
+    let window = v.style(ui.Style { bg: .Some(f.colors.selected.with_alpha(0.05)), border: .Some(f.colors.selected), border_w: 1.0, radius: 2.0 })
+    v.row("window", hung(r.x + r.w, r.y + r.h)) { mut v => v.rect("seen", ui.Box { style: window, w: .Fixed(r.w), h: .Fixed(r.h) }) }
+}
+
+priv fn map_wanted<N, E>(f: Flow<N, E>) -> ui.InputMask {
+    let m = ui.InputMask.of(.Down).with(.Wheel)
+    if f.gesture is .Map { .. } { m.with(.Move).with(.Up).with(.Cancel) } else { m }
+}
+
+priv fn read_map(ev: ui.InputEvent, area: clotho_core.Size, canvas: ui.Id) -> Option<Msg> {
+    let at = clotho_core.Point { x: ev.x, y: ev.y }
+    match ev.kind {
+        .Down { button, .. } => if button == .Left { .Some(.MapDown { at, area, canvas }) } else { .None }
+        .Move => .Some(.MapMove { at })
+        .Up { button } => if button == .Left { .Some(.MapUp { at }) } else { .None }
+        .Cancel => .Some(.Cancel)
+        .Wheel { dy, .. } => .Some(.Wheel { at: middle(area), dy })
+        _ => .None
+    }
+}
+
+/// Starts a drag in the minimap. Outside of the visible part, the view first jumps to the pointer.
+priv fn map_down<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, area: clotho_core.Size) -> Change {
+    let shown = map_view(f, area)
+    let here = shown.to_world(at)
+    let view = f.editor.viewport
+    let seen = view.rect_to_world(.{ x: 0.0, y: 0.0, w: area.w, h: area.h })
+    let inside = seen.contains(.{ x: here.x, y: here.y, w: 0.0, h: 0.0 })
+    // The place in the view that follows the pointer from here on.
+    let hold = if inside { view.to_view(here) } else { middle(area) }
+    f.gesture = .Map { shown, hold }
+    map_move(mut f, at)
+}
+
+priv fn map_move<N, E>(mut f: Flow<N, E>, at: clotho_core.Point) -> Change {
+    let .Map { shown, hold } = f.gesture else { return .Nothing }
+    let new = f.editor.viewport.pinned(shown.to_world(at), hold)
+    if new == f.editor.viewport { return .Nothing }
+    f.editor.viewport = new
+    .View
+}
+
+priv enum Sign { Plus, Minus, Frame, Open, Locked }
+
+/// A button with a drawn sign. Its name is there for screen readers, in invisible ink.
+priv fn knob<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, name: str, sign: Sign, useful: bool, move msg: M) {
+    let ink = if useful { f.colors.sign } else { f.colors.edge }
+    v.stack(name, ui.Box { w: .Fixed(BUTTON), h: .Fixed(BUTTON) }) { mut v =>
+        let quiet = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if useful { f.colors.panel_border } else { ui.Color.clear() }), color: .Some(ui.Color.clear()), text_trim: .Cap, font: ui.Font.sized(4.0, ui.FACE_REGULAR), pad: ui.Insets.xy(0.0, 0.0) })
+        v.button_box("press", name, .Fixed(BUTTON), .Fixed(BUTTON), quiet, move msg)
+        v.canvas_static("sign", ui.Size { w: BUTTON, h: BUTTON }) { mut c =>
+            let pen = stroke(ink, 1.5)
+            match sign {
+                .Plus => { line(mut c, 9.0, 14.0, 19.0, 14.0, pen); line(mut c, 14.0, 9.0, 14.0, 19.0, pen) }
+                .Minus => line(mut c, 9.0, 14.0, 19.0, 14.0, pen)
+                .Frame => {
+                    for x in [8.5f32, 19.5] { for y in [8.5f32, 19.5] {
+                        let dx: f32 = if x < 14.0 { 4.0 } else { -4.0 }
+                        let dy: f32 = if y < 14.0 { 4.0 } else { -4.0 }
+                        line(mut c, x, y, x + dx, y, pen)
+                        line(mut c, x, y, x, y + dy, pen)
+                    } }
+                }
+                .Open | .Locked => {
+                    line(mut c, 9.0, 17.0, 19.0, 17.0, stroke(ink, 7.0))
+                    // The bow of an open lock stands beside it.
+                    let x: f32 = if sign is .Locked { 14.0 } else { 18.0 }
+                    c.arc(ui.canvas.Pt.new(x, 11.0), 3.0, 3.1415927, 6.2831855, pen)
+                    line(mut c, x - 3.0, 11.0, x - 3.0, 14.0, pen)
+                    if sign is .Locked { line(mut c, x + 3.0, 11.0, x + 3.0, 14.0, pen) }
+                }
+            }
+        }
+    }
+}
+
+priv fn line(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, pen: ui.canvas.StrokeStyle) {
+    c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), pen)
+}

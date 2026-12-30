@@ -26,6 +26,8 @@ struct App {
     changes: Vec<Change>
     /// The node that refuses all connections, if any.
     closed: Option<clotho_core.NodeId>
+    /// Shows the minimap at the bottom right of canvas A and the buttons at the bottom left.
+    parts: bool
 }
 
 enum AppMsg {
@@ -53,6 +55,10 @@ fn draw(s: App, mut v: ui.View<AppMsg>) {
         v.button_box("side", "Side", .Fixed(SIDE), .Fill, ui.StyleId.none(), AppMsg.Side)
         canvas(s.a, mut v, "a", AREA, { m => AppMsg.A(m) }) { mut v =>
             for n in s.a.editor.nodes() { node(s.a, mut v, AREA, n, { m => AppMsg.A(m) }) { mut v, n, move look => body(mut v, n, look) } }
+            if s.parts {
+                minimap(s.a, mut v, AREA, .BottomRight, { m => AppMsg.A(m) })
+                controls(s.a, mut v, AREA, .BottomLeft, { m => AppMsg.A(m) })
+            }
         }
         canvas(s.b, mut v, "b", AREA, { m => AppMsg.B(m) }) { mut v =>
             for n in s.b.editor.nodes() { node(s.b, mut v, AREA, n, { m => AppMsg.B(m) }) { mut v, n, move look => body(mut v, n, look) } }
@@ -84,7 +90,7 @@ fn Rig.new() -> Rig {
     let theme = ui.Theme.dark()
     let w = ui.Scene.open<AppMsg>(4096, 1200.0, 600.0)
     w.prefer(.Instant)
-    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], side: 0, changes: [], closed: .None }
+    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], side: 0, changes: [], closed: .None, parts: false }
     Rig { s: move s, w: move w, sh: ui.Window.headless(.Dark) }
 }
 
@@ -625,4 +631,160 @@ test "a button on top of another node works" {
     r.wheel(at.x, at.y, -100.0)
     let after = r.s.a.editor.viewport.to_world(at)
     assert close(before.x, after.x) && close(before.y, after.y) && r.s.a.editor.viewport.zoom() > 1.4
+}
+
+// Minimap and buttons. The minimap covers 308 to 488 by 468 to 588 of canvas A, the buttons 12 to 40 by 476 to 588.
+
+fn Rig.with_parts() -> Rig {
+    let r = Rig.new()
+    r.s.parts = true
+    r.frame()
+    r
+}
+
+fn map_point(r: Rig, world: clotho_core.Point) -> (f32, f32) {
+    let p = map_view(r.s.a, AREA).to_view(world)
+    (308.0 + p.x, 468.0 + p.y)
+}
+
+/// The world point in the middle of the canvas.
+fn center(r: Rig) -> clotho_core.Point { r.s.a.editor.viewport.to_world(middle(AREA)) }
+
+fn near(a: clotho_core.Point, x: f32, y: f32) -> bool { std.f32.abs(a.x - x) < 1.0 && std.f32.abs(a.y - y) < 1.0 }
+
+fn seen_in_map(r: Rig) -> Option<ui.Rect> {
+    let .Some(b) = r.w.rect_of(ui.key("root").child("a").child("minimap").child("map").child("window").child("seen")) else { return .None }
+    .Some(ui.Rect { x: b.x - SIDE - 308.0, y: b.y - 468.0, ..b })
+}
+
+test "the minimap shows all nodes, in proportion, wherever the view is" {
+    let r = Rig.with_parts()
+    for i in 0..500u32 { let _ = r.s.a.editor.add_node(.{ x: (i % 25).to_f32() * 200.0, y: (i / 25).to_f32() * 90.0 }, .{ w: 140.0, h: 44.0 }, sides(), Body.Plain)? }
+    for (x, y, zoom) in [(0.0f32, 0.0f32, 1.0f32), (-90000.0, 5000.0, 1.0), (0.0, 0.0, 0.1), (100.0, 100.0, 4.0)] {
+        look_at(mut r, x, y, zoom)
+        let map = map_view(r.s.a, AREA)
+        let box = clotho_core.Rect { x: 0.0, y: 0.0, w: MAP.w, h: MAP.h }
+        for n in r.s.a.editor.nodes() { assert box.contains(map.rect_to_view(n.rect())) }
+        let .Some(w) = seen_in_map(r) else { assert false; return }
+        assert w.x >= 0.0 && w.y >= 0.0 && w.x + w.w <= MAP.w + 0.01 && w.y + w.h <= MAP.h + 0.01
+        // As wide for its height as the canvas.
+        assert std.f32.abs(w.w * AREA.h - w.h * AREA.w) < 1.0
+        for c in r.w.slab.v.decl.canvases { assert c.dropped == 0 }
+        assert r.sh.core.fb.strokes.len() >= 500
+    }
+}
+
+test "the minimap follows a drag on the canvas and marks the selection" {
+    let r = Rig.with_parts()
+    let _ = r.add(0.0, 0.0, .Plain)?
+    let before = map_view(r.s.a, AREA)
+    r.down(50.0, 10.0, 0)
+    r.to(-1500.0, 10.0)
+    let during = map_view(r.s.a, AREA)
+    assert during != before
+    r.up(-1500.0, 10.0)
+    assert map_view(r.s.a, AREA) == during
+}
+
+test "the minimap works without nodes" {
+    let r = Rig.with_parts()
+    let .Some(w) = seen_in_map(r) else { assert false; return }
+    // The whole canvas, as large as fits.
+    assert close(w.h, MAP.h - 2.0 * PADDING) && close(w.x + w.w * 0.5, MAP.w * 0.5)
+}
+
+test "a press in the minimap goes there, a drag holds on to the place" {
+    let r = Rig.with_parts()
+    let a = r.add(0.0, 0.0, .Plain)?
+    let _ = r.add(4000.0, 3000.0, .Plain)?
+    let (x, y) = map_point(r, .{ x: 3000.0, y: 2000.0 })
+    r.down(x, y, 0)
+    assert std.f32.abs(center(r).x - 3000.0) < 5.0 && std.f32.abs(center(r).y - 2000.0) < 5.0
+    // The scale stays, although the view leaves the nodes, and the pointer may leave the minimap.
+    let map = map_view(r.s.a, AREA)
+    let start = center(r)
+    r.to(x + 20.0, y)
+    r.to(x + 200.0, y - 10.0)
+    assert map_view(r.s.a, AREA) == map
+    let moved = center(r)
+    assert std.f32.abs(moved.x - start.x - 200.0 / map.zoom()) < 1.0 && std.f32.abs(moved.y - start.y + 10.0 / map.zoom()) < 1.0
+    r.up(x + 200.0, y - 10.0)
+    assert !r.s.a.busy()
+    // Inside of the visible part, a press alone moves nothing.
+    look_at(mut r, 0.0, 0.0, 1.0)
+    let (x, y) = map_point(r, .{ x: 100.0, y: 100.0 })
+    r.click(x, y, 0)
+    assert near(center(r), 250.0, 300.0)
+    assert r.at(a) == (0.0, 0.0) && selection(r) == (0, 0)
+    for c in r.s.changes { assert c == .View }
+}
+
+test "the minimap catches only what is over it, also when viewing only" {
+    let r = Rig.with_parts()
+    r.s.a.view_only = true
+    let _ = r.add(300.0, 460.0, .Plain)?
+    let _ = r.add(2000.0, 460.0, .Plain)?
+    r.click(390.0, 500.0, 0)
+    assert selection(r) == (0, 0) && !near(center(r), 250.0, 300.0)
+    look_at(mut r, 0.0, 0.0, 1.0)
+    // The wheel zooms around the middle.
+    r.wheel(390.0, 500.0, -60.0)
+    assert r.s.a.editor.viewport.zoom() > 1.0 && near(center(r), 250.0, 300.0)
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.drag(300.0, 590.0, 330.0, 570.0, 0)
+    assert r.s.a.editor.viewport.offset() == .{ x: 30.0, y: -20.0 }
+}
+
+test "keys still work after a press in the minimap, and Escape ends the drag" {
+    let r = Rig.with_parts()
+    let _ = r.add(0.0, 0.0, .Plain)?
+    r.click(50.0, 10.0, 0)
+    r.down(400.0, 500.0, 0)
+    assert r.s.a.busy()
+    r.key(ESCAPE, 0)
+    assert !r.s.a.busy()
+    r.up(400.0, 500.0)
+    r.key(BACKSPACE, 0)
+    assert r.s.a.editor.nodes().is_empty()
+}
+
+fn knob_rect(r: Rig, name: str) -> Option<ui.Rect> { r.w.rect_of(ui.key("root").child("a").child("controls").child("bar").child(name).child("press")) }
+
+fn Rig.press(mut r: Rig, name: str) -> bool {
+    let .Some(b) = knob_rect(r, name) else { return false }
+    r.click(b.x - SIDE + 14.0, b.y + 14.0, 0)
+    true
+}
+
+test "the buttons zoom around the middle, up to the limit" {
+    let r = Rig.with_parts()
+    let _ = r.add(0.0, 0.0, .Plain)?
+    assert r.press("Zoom in")
+    assert close(r.s.a.editor.viewport.zoom(), ZOOM_STEP) && near(center(r), 250.0, 300.0)
+    assert r.press("Zoom out")
+    assert close(r.s.a.editor.viewport.zoom(), 1.0) && near(center(r), 250.0, 300.0)
+    for _i in 0..20u32 { assert r.press("Zoom in") }
+    let most = r.s.a.editor.viewport
+    assert most.zoom() == 4.0
+    let n = r.s.changes.len()
+    assert r.press("Zoom in")
+    assert r.s.a.editor.viewport == most && r.s.changes.len() == n
+}
+
+test "Fit shows everything, Lock stops editing and offers Unlock" {
+    let r = Rig.with_parts()
+    let a = r.add(0.0, 0.0, .Plain)?
+    let _ = r.add(900.0, 700.0, .Plain)?
+    look_at(mut r, -9000.0, 0.0, 1.0)
+    assert r.s.a.editor.visible_nodes(AREA).is_empty()
+    assert r.press("Fit")
+    assert r.s.a.editor.visible_nodes(AREA).len() == 2
+    look_at(mut r, 0.0, 0.0, 1.0)
+    assert r.press("Lock") && knob_rect(r, "Lock") is .None
+    r.drag(50.0, 10.0, 90.0, 10.0, 0)
+    assert r.at(a) == (0.0, 0.0)
+    assert r.press("Unlock") && knob_rect(r, "Lock") is .Some(_)
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.drag(50.0, 10.0, 90.0, 10.0, 0)
+    assert r.at(a) == (40.0, 0.0)
 }

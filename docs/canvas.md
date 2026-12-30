@@ -50,11 +50,28 @@ Panning with names keeps the main thread busy for 7.9–9.5 ms per frame (95th p
 
 To repeat it: [`bench.blood`](../examples/flow/desktop/bench.blood) for the desktop, [`measure.py`](../examples/flow/web/measure.py) for the browser. Adding `&bands` to the address switches `bands.js` off.
 
+## Minimap, buttons and layout
+
+Added with the change [canvas-extras](../openspec/changes/canvas-extras/proposal.md) and measured with commit `5a73224` on the same Mac, with the minimap and the buttons visible all the time. Values in milliseconds, as a range over three runs.
+
+| Scenario | Desktop, 95th percentile | Desktop, longest | Late frames of 600 | Chrome gap, 95th percentile | Chrome, frames in 10 s |
+|---|---|---|---|---|---|
+| Pan, whole graph visible | 3.09–5.06 | 7.29 | 0 | 10.1–11.0 | 998–1000 |
+| Pan with names | 3.71–6.23 | 8.98 | 0 | 10.1–11.0 | 997–1000 |
+| Zoom | 5.25–6.49 | 10.49 | 0, 0, 2 | 10.2–10.9 | 995–1000 |
+| Drag a node | 3.37–4.14 | 7.37 | 0 | 10.6–10.7 | 1000 |
+
+The minimap does not cost any frames. The main thread is busy for up to 9.2 ms while panning with names (7.9–9.5 ms without the minimap) and up to 6.4 ms while dragging. The third desktop run was slower throughout; other programs were running at that time. The Chrome window was 56 points lower than in the measurements above.
+
+Arranging 500 nodes and 600 edges takes 8.0–8.7 ms; the goal was 100 ms. The graph is a single chain with shortcuts over 100 layers, so it needs many placeholders. `examples/core/cli bench` repeats it.
+
+Tested: 8 more tests for the minimap and the buttons, and 10 for the [layout](../pkg/clotho_core/layout_tests.blood), one of them with 200 random graphs. The replay now also arranges the graph, drags in the minimap and presses a button; both builds still end in the same state. In a browser, fields below the minimap neither show through nor react.
+
 ## What was tested
 
 | What | How |
 |---|---|
-| Placement, zoom, selection, dragging, connecting, canceling, shortcuts, view only, two canvases | [27 tests](../pkg/clotho/canvas_tests.blood) against the real layout and input handling of `ui`, without a window |
+| Placement, zoom, selection, dragging, connecting, canceling, shortcuts, view only, two canvases | [27 of the tests](../pkg/clotho/canvas_tests.blood) against the real layout and input handling of `ui`, without a window |
 | Same behavior on both platforms | [`replay.mjs`](../examples/flow/web/replay.mjs) plays the inputs of a [native test](../examples/flow/replay_tests.blood) into the WebAssembly build: same end state down to the last bit |
 | Mouse and keyboard in a browser | Chromium on Linux, driven with real input events: Backspace, Delete, undo, redo, select all, Ctrl+click, Shift+drag, Escape, typing in a field, a button in a node, zooming without the page zooming along |
 

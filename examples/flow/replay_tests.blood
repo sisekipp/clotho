@@ -2,7 +2,7 @@ namespace flow_example
 
 /// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
 /// Update both when the example or the gestures change.
-pub const REPLAY_DIGEST: u64 = 15904183961010066551
+pub const REPLAY_DIGEST: u64 = 305520248639953927
 
 priv struct Rig { s: State, w: ui.Scene<Msg>, sh: ui.Window }
 
@@ -47,6 +47,14 @@ test "the replay ends in the state the browser build must reach" {
     assert r.s.flow.editor.nodes().len() == 5
     r.key(1, 97.0)
     assert r.s.flow.editor.selected_nodes().len() == 5
+    // Arrange, then go elsewhere with the minimap and zoom with a button.
+    r.drag(0, 80.0, 285.0, 80.0, 285.0)
+    assert r.s.flow.editor.can_undo() && r.s.flow.editor.nodes()[2].at.x == r.s.flow.editor.nodes()[3].at.x
+    let before = r.s.flow.editor.viewport
+    r.drag(0, 1150.0, 700.0, 1190.0, 740.0)
+    assert r.s.flow.editor.viewport.offset().x < before.offset().x && r.s.flow.editor.viewport.zoom() == before.zoom()
+    r.drag(0, 194.0, 690.0, 194.0, 690.0)
+    assert r.s.flow.editor.viewport.zoom() > before.zoom()
     assert r.s.digest() == REPLAY_DIGEST
 }
 
