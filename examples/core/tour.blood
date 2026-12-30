@@ -1,0 +1,49 @@
+/// A tour of `clotho_core`: build a graph, edit it, undo. Run it with `blood run examples/core/cli`.
+namespace core_example
+
+/// What this application keeps in a node. The editor never looks inside.
+pub struct Task { pub name: str }
+
+priv const IN: u32 = 1
+priv const OUT: u32 = 2
+
+priv fn add(mut e: clotho_core.Editor<Task, ()>, name: str, x: f32) -> clotho_core.NodeId fails { clotho_core.BadNode } {
+    let handles: Vec<clotho_core.Handle> = [
+        clotho_core.Handle { id: IN, kind: .Target, side: .Left }
+        clotho_core.Handle { id: OUT, kind: .Source, side: .Right }
+    ]
+    e.add_node(.{ x, y: 0.0 }, .{ w: 120.0, h: 40.0 }, move handles, Task { name: name.clone() })?
+}
+
+/// Runs the tour and returns what it has to say.
+pub fn tour() -> Vec<str> fails { clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownNode, clotho_core.GroupOpen } {
+    let lines: Vec<str> = []
+    let e = clotho_core.Editor.new<Task, ()>()
+    let load = add(mut e, "load", 0.0)?
+    let clean = add(mut e, "clean", 200.0)?
+    let plot = add(mut e, "plot", 400.0)?
+    let _ = e.connect(.{ node: load, handle: OUT }, .{ node: clean, handle: IN }, ())?
+    let _ = e.connect(.{ node: clean, handle: OUT }, .{ node: plot, handle: IN }, ())?
+    lines.push("built:   ${describe(e)}")
+
+    e.check_link(.{ node: load, handle: OUT }, .{ node: plot, handle: OUT }) catch { why => { lines.push("refused: $why") } }
+
+    // A drag in many small moves is one step for undo.
+    e.begin()?
+    for i in 1..101u32 { e.move_node(plot, .{ x: 400.0 + i.to_f32(), y: i.to_f32() })? }
+    let _ = e.commit()
+    lines.push("dragged: ${describe(e)}")
+
+    e.remove_node(clean)?
+    lines.push("removed: ${describe(e)}")
+    let _ = e.undo()
+    let _ = e.undo()
+    lines.push("undone:  ${describe(e)}")
+    lines
+}
+
+/// Such as `load(0, 0) clean(200, 0), 1 edge`.
+priv fn describe(e: clotho_core.Editor<Task, ()>) -> str {
+    let nodes = ["${n.data.name}(${n.at.x.to_i64()}, ${n.at.y.to_i64()})" for n in e.nodes()]
+    "${std.text.join(nodes, " ")}, edges: ${e.edges().len()}"
+}

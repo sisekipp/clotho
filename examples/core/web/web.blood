@@ -1,0 +1,4 @@
+namespace core_example_web
+
+@export("replay_digest")
+pub fn replay_digest() -> u64 { core_example.replay() }

@@ -1,0 +1,6 @@
+/// Prints the tour, or with `bench` the timings.
+Package {
+    name: "core_example_cli"
+    entry: "core_example_cli.main"
+    deps: [Dep { name: "core_example" }, Dep { name: "clotho_core" }]
+}
