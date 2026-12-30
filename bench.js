@@ -1,5 +1,6 @@
 // Waits, pans, zooms and drags a node for ten seconds each, one input per animation frame.
-// "work" is the time Blood, layout, encoding and canvas labels take on the main thread.
+// "work" is the time Blood, layout, encoding and canvas labels take on the main thread. Zooming happens in
+// the next frame, so its work shows up only in the gap.
 // "gap" is the time between two animation frames. GPU time shows up only in the gap.
 const SECONDS = Number(new URLSearchParams(location.search).get('bench')) || 10
 
@@ -37,7 +38,7 @@ export async function run(surface) {
   out.textContent = 'Measuring…'
   while (!document.getElementById('access').childElementCount && !surface.querySelector('canvas').width) await frame()
   for (let i = 0; i < 30; i++) await frame()
-  const cx = innerWidth / 2, cy = innerHeight - 20
+  const cx = 168 + (innerWidth - 168) / 2, cy = innerHeight - 20
   const results = []
 
   // A control: frames missed here are not Clotho's doing.
@@ -48,21 +49,21 @@ export async function run(surface) {
   pointer(surface, 'pointerup', cx, cy)
 
   // The most names on screen: just above the zoom at which they appear.
-  const wheel = deltaY => surface.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 20, clientY: 40, deltaY }))
-  wheel(-48)
+  const wheel = deltaY => surface.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 168 + 20, clientY: 40, deltaY }))
+  wheel(-100)
   for (let i = 0; i < 30; i++) await frame()
   pointer(surface, 'pointerdown', cx, cy)
   results.push(await measure('pan with names', i => pointer(surface, 'pointermove', cx + 60 * Math.sin(i / 20), cy + 15 * Math.cos(i / 20))))
   pointer(surface, 'pointermove', cx, cy)
   pointer(surface, 'pointerup', cx, cy)
-  wheel(48)
+  wheel(100)
 
   results.push(await measure('zoom', i => surface.dispatchEvent(new WheelEvent('wheel', {
     bubbles: true, cancelable: true, clientX: cx, clientY: innerHeight / 2, deltaY: i % 40 < 20 ? -8 : 8,
   }))))
 
-  // Node 0 starts at view (20, 40) at zoom 0.25; its middle bottom is clear of the handles.
-  const nx = 20 + 70 * 0.25, ny = 40 + 36 * 0.25
+  // Node 0 starts at (20, 40) of the canvas, which begins after the sidebar, at zoom 0.2.
+  const nx = 168 + 35, ny = 50
   pointer(surface, 'pointerdown', nx, ny)
   results.push(await measure('drag', i => pointer(surface, 'pointermove', nx + 200 + 150 * Math.sin(i / 20), ny + 200)))
   pointer(surface, 'pointerup', nx, ny)
