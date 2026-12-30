@@ -14,5 +14,5 @@ for f in abi trap host window render editor; do
     curl -fsSL "$raw/web/js/$f.js" -o "$out/$f.js"
 done
 curl -fsSL "$raw/linux/shaders.wgsl.inc" -o "$out/ui.wgsl"
-cp "$here/"{index.html,app.js,bench.js,LICENSE-blood.txt} "$out/"
+cp "$here/"{index.html,app.js,bands.js,bench.js,LICENSE-blood.txt} "$out/"
 echo "built $out"

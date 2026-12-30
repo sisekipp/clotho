@@ -10,6 +10,8 @@ pub struct State {
     pub dark: bool
     /// Where the next new node goes, so that new ones do not hide each other.
     added: u32
+    /// Height of a title bar that the window draws on top of the page, as on macOS.
+    pub title_bar: f32 = 0.0
 }
 
 pub enum Msg {
@@ -82,10 +84,10 @@ priv fn sidebar(s: State, mut v: ui.View<Msg>, area: clotho_core.Size) {
     let t = theme(s)
     let button = v.style(ui.Style {
         bg: .Some(t.bg), hover_bg: .Some(t.border), border: .Some(t.border), border_w: 1.0, radius: 6.0
-        color: .Some(t.text), pad: ui.Insets.xy(10.0, 0.0)
+        color: .Some(t.text), pad: ui.Insets.xy(10.0, 0.0), text_trim: .Cap
     })
     let hint = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR), h: .Fill, gap: 6.0, pad: ui.Insets.all(12.0) }) { mut v =>
+    v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR), h: .Fill, gap: 6.0, pad: ui.Insets { top: 12.0 + s.title_bar, ..ui.Insets.all(12.0) } }) { mut v =>
         v.text_box("add", "Add a node", .Fill, .Hug, hint)
         entry(mut v, button, "Number", Msg.Add { k: .Number { text: "1" } })
         entry(mut v, button, "Text", Msg.Add { k: .Text { text: "Hello" } })
@@ -115,7 +117,7 @@ priv fn content(s: State, mut v: ui.View<Msg>, n: clotho_core.Node<Kind>, look: 
         if look.zoom < 0.3 { return }
         let small = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(look.px(11.0), ui.FACE_REGULAR) })
         let large = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(look.px(16.0), ui.FACE_REGULAR) })
-        let input = v.style(ui.Style { bg: .Some(t.bg), border: .Some(t.border), border_w: look.px(1.0), radius: look.px(5.0), color: .Some(t.text), pad: ui.Insets.xy(look.px(8.0), 0.0), font: ui.Font.sized(look.px(14.0), ui.FACE_REGULAR) })
+        let input = v.style(ui.Style { bg: .Some(t.bg), border: .Some(t.border), border_w: look.px(1.0), radius: look.px(5.0), color: .Some(t.text), pad: ui.Insets.xy(look.px(8.0), 0.0), text_trim: .Cap, font: ui.Font.sized(look.px(14.0), ui.FACE_REGULAR) })
         let spec = ui.FieldSpec { h: .Fixed(look.px(32.0)), style: input }
         v.text_box("title", title(n.data), .Fill, .Hug, small)
         match n.data {
