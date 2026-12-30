@@ -127,7 +127,7 @@ const NAMED = { Backspace: '\x7f', Delete: '\uF728' }
 window.addEventListener('keydown', e => {
   if (passing || e.defaultPrevented || e.isComposing || isText(e.target)) return
   const mods = modsOf(e)
-  const letter = (mods & ~SHIFT) === CMD && /^[az]$/i.test(e.key) ? e.key.toLowerCase() : null
+  const letter = (mods === CMD ? /^[acvxz]$/i : mods === (CMD | SHIFT) ? /^z$/i : /$^/).test(e.key) ? e.key.toLowerCase() : null
   const key = letter ?? (mods === 0 ? NAMED[e.key] : null)
   if (!key) return
   keyMods = mods
