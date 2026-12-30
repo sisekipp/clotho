@@ -2,7 +2,7 @@
 
 ## Context
 
-Motivation and scope are in [proposal.md](proposal.md). What exists is the [core](../../../pkg/clotho_core/editor.blood) and the [prototype](https://github.com/sisekipp/clotho/blob/d3a9c7e/spikes/canvas/view.blood) with its [report](../../../docs/feasibility.md). From the prototype, the following still applies: placement by the bottom right corner, sharp text by laying out at the zoom level, and at most 16 edges per drawing surface ([its design](../canvas-feasibility/design.md), decisions 1 to 3).
+Motivation and scope are in [proposal.md](proposal.md). What exists is the [core](../../../../pkg/clotho_core/editor.blood) and the [prototype](https://github.com/sisekipp/clotho/blob/d3a9c7e/spikes/canvas/view.blood) with its [report](../../../../docs/feasibility.md). From the prototype, the following still applies: placement by the bottom right corner, sharp text by laying out at the zoom level, and at most 16 edges per drawing surface ([its design](../2026-12-30-canvas-feasibility/design.md), decisions 1 to 3).
 
 ## Goals / Non-Goals
 
@@ -63,7 +63,7 @@ If the application removes a node that a gesture is about, the next movement of 
 
 ### 5. The application converts sizes in a node with `look.px`
 
-`look` contains the zoom level of the text, the real zoom level and whether the node is selected. `look.px(13.0)` gives the size in view points. `Style.scale` alone would be more convenient, but it [makes text blurry on the Mac](../canvas-feasibility/design.md).
+`look` contains the zoom level of the text, the real zoom level and whether the node is selected. `look.px(13.0)` gives the size in view points. `Style.scale` alone would be more convenient, but it [makes text blurry on the Mac](../2026-12-30-canvas-feasibility/design.md).
 
 Below zoom level 0.3, `look` says that text is no longer readable. Whether to leave it out is up to the application. Our example does.
 
@@ -92,7 +92,7 @@ Run with Blood 0.0.26 on Linux without a window in a throwaway package, with one
 
 Only read in the source code: modifier keys in `on_input`, `Cmds.scope`, `begin_memo`.
 
-At the time of planning, two canvases in one window, the keyboard in a real browser and the frame time with custom content were still untested. The results are in [docs/canvas.md](../../../docs/canvas.md).
+At the time of planning, two canvases in one window, the keyboard in a real browser and the frame time with custom content were still untested. The results are in [docs/canvas.md](../../../../docs/canvas.md).
 
 ## Risks / Trade-offs
 

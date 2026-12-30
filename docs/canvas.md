@@ -1,6 +1,6 @@
 # The canvas: what was tested and measured
 
-As of December 30, 2026, Blood 0.0.26, commit `8f68c0c`. The change behind it is [canvas](../openspec/changes/canvas/proposal.md), the code is in [pkg/clotho](../pkg/clotho), and the program used for all of this is [examples/flow](../examples/flow).
+As of December 30, 2026, Blood 0.0.26, commit `8f68c0c`. The change behind it is [canvas](../openspec/changes/archive/2026-12-30-canvas/proposal.md), the code is in [pkg/clotho](../pkg/clotho), and the program used for all of this is [examples/flow](../examples/flow).
 
 **Result:** the canvas keeps up with the display on the desktop and in Chrome. With 500 nodes, 95 percent of the frames in Chrome took at most 12 ms; the goal was 16.7 ms.
 
