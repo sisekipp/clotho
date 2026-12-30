@@ -1,0 +1,639 @@
+/// Clotho in ten seconds: into the knot of the logo, along one thread, and out to many nodes that form the logo again.
+/// The last frame leads back into the first. `--set post=true` renders the tall cut for posting.
+namespace bloodshot.clotho
+
+priv const RED: ui.Color = ui.Color.srgb(220u8, 31u8, 58u8, 1.0)
+priv const GOLD: ui.Color = ui.Color.srgb(246u8, 184u8, 66u8, 1.0)
+priv const INK: ui.Color = ui.Color.srgb(11u8, 11u8, 13u8, 1.0)
+priv const PAPER: ui.Color = ui.Color.srgb(241u8, 236u8, 232u8, 1.0)
+/// Nodes in the crowd. Dark enough that rows of them can rush past without flashing (WCAG 2.3.1).
+priv const DIM: ui.Color = ui.Color.srgb(88u8, 81u8, 83u8, 1.0)
+priv const MONO: u8 = 16u8
+priv const ASSETS: str = "target/clotho-film"
+
+// Places in the banner, which is 860 x 372: the hole of the knot and the middle of the logo.
+priv const KNOT: P = P { x: 150.7, y: 343.8 }
+priv const MARK: P = P { x: 149.4, y: 187.0 }
+/// Banner zoom per graph zoom: at this ratio the named nodes fit through the knot.
+priv const NEST: f32 = 200.0
+/// Graph units per banner unit where the nodes form the logo (WORLD in graph.py).
+priv const WORLD: f32 = 10.2
+/// Graph zoom that shows all nodes.
+priv const FAR: f32 = 0.158
+
+// The three named nodes come first in NODES.
+priv const AMOUNT: u64 = 0
+priv const COLOR: u64 = 1
+priv const WAVE: u64 = 2
+
+/// The knob of the slider travels this far to each side of the node's middle.
+priv const TRAVEL: f32 = 88.0
+priv const KNOB_Y: f32 = 28.0
+
+@derive(Copy)
+priv struct P { x: f32, y: f32 }
+
+/// Maps a world to the frame: `p` lands on `at`, scaled by `zoom`.
+@derive(Copy)
+priv struct Cam { p: P, at: P, zoom: f32 }
+
+priv fn Cam.map(c: Cam, q: P) -> P {
+    P { x: c.at.x + (q.x - c.p.x) * c.zoom, y: c.at.y + (q.y - c.p.y) * c.zoom }
+}
+
+priv fn pt(p: P) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x, p.y) }
+
+priv fn mix(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+
+priv fn mix_p(a: P, b: P, u: f32) -> P { P { x: mix(a.x, b.x, u), y: mix(a.y, b.y, u) } }
+
+/// Mixes zooms by ratio, so a push feels even.
+priv fn mix_zoom(a: f32, b: f32, u: f32) -> f32 { a * std.f32.exp(std.f32.ln(b / a) * u) }
+
+/// Progress of the span `from..to`, in seconds of film.
+priv fn span(t: u64, from: f32, to: f32) -> f32 {
+    ui.clamp01((t.to_f32() * 1.0e-9 - from) / (to - from))
+}
+
+priv fn ease_in(u: f32) -> f32 { u * u * u }
+
+priv fn ease_out(u: f32) -> f32 { let r = 1.0 - u; 1.0 - r * r * r }
+
+priv fn ease_both(u: f32) -> f32 { if u < 0.5 { 4.0 * u * u * u } else { let r = 2.0 - 2.0 * u; 1.0 - r * r * r * 0.5 } }
+
+/// Grows past full size and settles.
+priv fn pop(u: f32) -> f32 {
+    if u <= 0.0 { return 0.0 }
+    let r = u - 1.0
+    1.0 + 2.6 * r * r * r + 1.6 * r * r
+}
+
+/// What differs between the wide cut and the tall one.
+pub struct Cut {
+    pub tall: bool
+    pub w: f32
+    pub h: f32
+    /// Where the middle of the logo rests, and at which banner zoom.
+    rest: P
+    rest_zoom: f32
+    /// The name and its two lines: top left corner of type.png at rest, and its scale.
+    type_at: P
+    type_zoom: f32
+    /// Sizes of the named nodes.
+    sizes: [P; 3]
+    pub length_ms: u64
+}
+
+priv fn Cut.wide() -> Cut {
+    Cut {
+        tall: false, w: 960.0, h: 540.0
+        rest: P { x: 185.4, y: 259.5 }, rest_zoom: 1.05
+        type_at: P { x: 28.5, y: 63.2 }, type_zoom: 1.05
+        sizes: [P { x: 240.0, y: 170.0 }, P { x: 200.0, y: 210.0 }, P { x: 330.0, y: 270.0 }]
+        length_ms: 10000
+    }
+}
+
+priv fn Cut.post() -> Cut {
+    Cut {
+        tall: true, w: 540.0, h: 675.0
+        rest: P { x: 270.0, y: 190.0 }, rest_zoom: 1.0
+        type_at: P { x: -174.0, y: 316.0 }, type_zoom: 0.834
+        sizes: [P { x: 270.0, y: 130.0 }, P { x: 210.0, y: 140.0 }, P { x: 390.0, y: 170.0 }]
+        length_ms: 11500
+    }
+}
+
+/// A node at one moment: its middle and its size, in graph units.
+@derive(Copy)
+priv struct Card { c: P, w: f32, h: f32, settled: f32 }
+
+pub struct Film { pub cut: Cut, pub wobble: Vec<f32> }
+
+priv fn Film.new(move cut: Cut) -> Film {
+    let f = Film { cut, wobble: [] }
+    // How far each corner of a node strays, so that they look cut by hand like the logo.
+    let seed: u32 = 7
+    for _ in 0..512 {
+        seed = (seed * 75 + 74) % 65537
+        f.wobble.push((seed % 100).to_f32() / 100.0)
+    }
+    f
+}
+
+/// Where the camera is. `banner` holds the logo, `graph` the nodes: first inside the knot, later in the logo's place.
+priv struct Eye { banner: Cam, graph: Cam }
+
+priv fn look(cut: Cut, t: u64) -> Eye {
+    let mid = P { x: cut.w * 0.5, y: cut.h * 0.5 }
+    let origin = P { x: 0.0, y: 0.0 }
+    let still = Cam { p: MARK, at: cut.rest, zoom: cut.rest_zoom }
+    if t < bloodshot.ms(4400) {
+        let zoom = mix_zoom(cut.rest_zoom / NEST, 1.0, ease_both(span(t, 0.5, 1.7)))
+        let z = zoom * NEST
+        // The knot slides to the middle of the frame as it grows.
+        let near = ui.clamp01(std.f32.ln(z / cut.rest_zoom) / std.f32.ln(40.0))
+        let at = mix_p(still.map(KNOT), mid, near * near * (3.0 - 2.0 * near))
+        return Eye { banner: Cam { p: KNOT, at, zoom: z }, graph: Cam { p: origin, at, zoom } }
+    }
+    let out = mix_zoom(1.0, FAR, ease_both(span(t, 4.4, 6.3)))
+    // The logo made of nodes turns solid and shrinks into its place. The gaps between the nodes would flash on the way,
+    // and so would the strands if they went slowly.
+    let home = ease_both(span(t, 8.3, 8.9))
+    let graph = Cam { p: origin, at: mix_p(mid, cut.rest, home), zoom: mix_zoom(out, cut.rest_zoom / WORLD, home) }
+    Eye { banner: Cam { p: MARK, at: graph.at, zoom: graph.zoom * WORLD }, graph }
+}
+
+priv fn far_from_middle(f: Film, i: u64) -> f32 {
+    let p = loose(f, i)
+    let (rx, ry) = if f.cut.tall { (1720.0f32, 2250.0f32) } else { (3000.0f32, 1620.0f32) }
+    std.f32.sqrt(p.x * p.x / (rx * rx) + p.y * p.y / (ry * ry))
+}
+
+/// How far node `i` has appeared: the named ones from the start, the rest in a wave around them.
+priv fn born(f: Film, i: u64, t: u64) -> f32 {
+    if i <= WAVE { return 1.0 }
+    let start = 4.5 + 1.0 * far_from_middle(f, i)
+    span(t, start, start + 0.4)
+}
+
+priv fn loose(f: Film, i: u64) -> P {
+    let n = NODES[i]
+    if f.cut.tall { P { x: n[2], y: n[3] } } else { P { x: n[0], y: n[1] } }
+}
+
+priv fn card(f: Film, i: u64, t: u64) -> Card {
+    let n = NODES[i]
+    let start = 6.35 + 0.45 * f.wobble[(i * 7) % 512]
+    let u = ease_both(span(t, start, start + 1.05))
+    let size = if i <= WAVE { f.cut.sizes[i] } else {
+        let w = 118.0 + 44.0 * f.wobble[(i * 3) % 512]
+        P { x: w, y: 62.0 + 26.0 * f.wobble[(i * 11) % 512] }
+    }
+    Card {
+        c: mix_p(loose(f, i), P { x: n[4], y: n[5] }, u)
+        w: mix(size.x, n[6], u), h: mix(size.y, n[6] / 1.6, u), settled: u
+    }
+}
+
+/// Handles sit on the edge of a node. In the logo, threads run from middle to middle.
+priv fn Card.out(k: Card) -> P { P { x: k.c.x + (k.w * 0.5 - 2.0) * (1.0 - k.settled), y: k.c.y } }
+
+priv fn Card.in(k: Card) -> P { P { x: k.c.x - (k.w * 0.5 - 2.0) * (1.0 - k.settled), y: k.c.y } }
+
+/// What the slider says.
+priv fn value(t: u64) -> f32 {
+    0.18 + 0.77 * ease_both(span(t, 3.2, 3.62)) - 0.57 * ease_both(span(t, 3.64, 3.98)) + 0.47 * ease_both(span(t, 4.0, 4.35))
+}
+
+/// The value as it arrives after `ms` on the thread.
+priv fn late(t: u64, ms: u64) -> f32 { value(t.saturating_sub(bloodshot.ms(ms))) }
+
+priv fn shade(v: f32) -> ui.Color { bloodshot.mix_color(GOLD, RED, ui.clamp01((v - 0.15) / 0.75)) }
+
+/// The part `lo..hi` of the thread from `a` to `b`: two mirrored curves, leaving and arriving level.
+priv fn thread(mut sk: bloodshot.Sketch, a: P, b: P, bow: f32, lo: f32, hi: f32, st: ui.canvas.StrokeStyle) {
+    if hi - lo <= 0.001 { return }
+    if b.x < a.x && bow > 20.0 {
+        // Up close, a thread that turns back needs a rounder curve than two halves can give.
+        let reach = bow * 1.5 + (a.x - b.x) * 0.2
+        let points: [ui.canvas.Pt; 4] = [pt(a), ui.canvas.Pt.new(a.x + reach, a.y), ui.canvas.Pt.new(b.x - reach, b.y), pt(b)]
+        sk.cubic(points, ui.canvas.StrokeStyle { s0: lo, s1: hi, ..st })
+        return
+    }
+    let half = (b.x - a.x).abs() * 0.5
+    let bend = std.num.max<f32>(half, bow) * 0.6
+    let m = mix_p(a, b, 0.5)
+    if lo < 0.5 {
+        let first = ui.canvas.StrokeStyle { s0: ui.clamp01(lo * 2.0), s1: ui.clamp01(hi * 2.0), ..st }
+        sk.bezier(pt(a), ui.canvas.Pt.new(a.x + bend, a.y), pt(m), first)
+    }
+    if hi > 0.5 {
+        let second = ui.canvas.StrokeStyle { s0: ui.clamp01(lo * 2.0 - 1.0), s1: ui.clamp01(hi * 2.0 - 1.0), ..st }
+        sk.bezier(pt(m), ui.canvas.Pt.new(b.x - bend, b.y), pt(b), second)
+    }
+}
+
+/// The pointer's hotspot, and how firmly it presses.
+priv fn pointer(f: Film, t: u64) -> (P, f32) {
+    let a = card(f, AMOUNT, 0)
+    let b = card(f, COLOR, 0)
+    let c = card(f, WAVE, 0)
+    let now = t.to_f32() * 1.0e-9
+    let knob = P { x: a.c.x + (value(t) * 2.0 - 1.0) * TRAVEL, y: a.c.y + KNOB_Y }
+    let at = if now < 1.75 {
+        mix_p(P { x: a.out().x + 40.0, y: a.out().y + 130.0 }, a.out(), ease_out(span(t, 1.35, 1.72)))
+    } else if now < 2.12 {
+        mix_p(a.out(), b.in(), ease_both(span(t, 1.78, 2.1)))
+    } else if now < 2.42 {
+        mix_p(b.in(), b.out(), ease_both(span(t, 2.14, 2.4)))
+    } else if now < 2.82 {
+        mix_p(b.out(), c.in(), ease_both(span(t, 2.46, 2.8)))
+    } else if now < 3.2 {
+        mix_p(c.in(), knob, ease_both(span(t, 2.84, 3.14)))
+    } else {
+        mix_p(knob, P { x: knob.x - 30.0, y: knob.y + 170.0 }, ease_in(span(t, 4.4, 4.8)))
+    }
+    let down = span(t, 1.72, 1.76) - span(t, 2.1, 2.14) + span(t, 2.42, 2.46) - span(t, 2.8, 2.84)
+        + span(t, 3.15, 3.19) - span(t, 4.37, 4.42)
+    (at, down)
+}
+
+/// A canvas over the whole frame that draws `sk`.
+priv fn lay(mut v: ui.View<bloodshot.PreviewMsg>, cut: Cut, key: str, sk: bloodshot.Sketch) {
+    v.canvas(key, ui.Size { w: cut.w, h: cut.h }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+}
+
+priv fn draw_threads(f: Film, t: u64, cam: Cam, fade: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let zoom = cam.zoom
+    let width = std.num.max<f32>(5.0 * zoom, std.num.min<f32>(1.4, 9.0 * zoom))
+    let st = ui.canvas.StrokeStyle { width, ink: bloodshot.with_alpha(RED, fade), caps: ui.CAP_ROUND }
+    // The threads of the crowd are as dim as its nodes while the camera pulls back: bright red ones would flash.
+    let quiet = bloodshot.mix_color(bloodshot.mix_color(RED, DIM, 0.6), INK, 0.15)
+    let crowd = ui.canvas.StrokeStyle { width, ink: bloodshot.with_alpha(bloodshot.mix_color(quiet, RED, bloodshot.smoother(span(t, 5.8, 6.5))), fade), caps: ui.CAP_ROUND }
+    let sk = bloodshot.Sketch.new()
+    let part: u64 = 0
+    let (hand, _) = pointer(f, t)
+    for e in EDGES {
+        let ai = e[0].to_u64()
+        let bi = e[1].to_u64()
+        let seen = std.num.min<f32>(born(f, ai, t), born(f, bi, t))
+        if seen <= 0.0 { continue }
+        let from = card(f, ai, t)
+        let to = card(f, bi, t)
+        let a = cam.map(from.out())
+        let b = cam.map(to.in())
+        let bow = 70.0 * zoom * (1.0 - from.settled)
+        if std.num.max<f32>(a.x, b.x) < -60.0 || std.num.min<f32>(a.x, b.x) > f.cut.w + 60.0 { continue }
+        if std.num.max<f32>(a.y, b.y) < -60.0 || std.num.min<f32>(a.y, b.y) > f.cut.h + 60.0 { continue }
+        let first = ai == AMOUNT && bi == COLOR
+        let second = ai == COLOR && bi == WAVE
+        let grab: u64 = if first { 1760 } else if second { 2440 } else { 0 }
+        let drop: u64 = if first { 2100 } else if second { 2800 } else { 0 }
+        if t < bloodshot.ms(grab) { continue }
+        if t < bloodshot.ms(drop) { thread(mut sk, a, cam.map(hand), bow, 0.0, 1.0, st); continue }
+        thread(mut sk, a, b, bow, 0.0, ease_out(seen), if first || second { st } else { crowd })
+        // While the slider moves, the change runs along the thread.
+        if first || second {
+            let since = t.saturating_sub(bloodshot.ms(if first { 3200 } else { 3320 }))
+            let on = span(t, 3.2, 3.3) * (1.0 - span(t, 4.4, 4.6))
+            if since > 0 && on > 0.0 {
+                let u = ((since / 1000000) % 280).to_f32() / 280.0 * 1.25
+                let glint = ui.canvas.StrokeStyle { width: width * 0.9, ink: bloodshot.with_alpha(PAPER, on * fade), caps: ui.CAP_ROUND }
+                thread(mut sk, a, b, bow, ui.clamp01(u - 0.25), ui.clamp01(u), glint)
+            }
+        }
+        if sk.n + 14 > bloodshot.SKETCH_CAP {
+            lay(mut v, f.cut, "threads$part", sk)
+            sk = bloodshot.Sketch.new()
+            part += 1
+        }
+    }
+    lay(mut v, f.cut, "threads$part", sk)
+    stage.record_dropped(sk.dropped.to_u64())
+}
+
+/// How far corner value `n` of node `i` strays, at scale `k`.
+priv fn stray(f: Film, i: u64, n: u64, k: f32) -> f32 { f.wobble[(i * 13 + n * 5) % 512] * k }
+
+/// A card with eight corners, each a little off, like the logo's cuts. `w` and `h` are half its size.
+priv fn cut_card(f: Film, i: u64, c: P, w: f32, h: f32, k: f32, ink: ui.Color, alpha: f32, mut stage: bloodshot.Stage) {
+    let pts: [ui.canvas.Pt; 8] = [
+        ui.canvas.Pt.new(c.x - w, c.y - h + 3.0 * k + 4.0 * stray(f, i, 0, k)),
+        ui.canvas.Pt.new(c.x - w + 3.0 * k + 5.0 * stray(f, i, 1, k), c.y - h),
+        ui.canvas.Pt.new(c.x + w - 3.0 * k - 5.0 * stray(f, i, 2, k), c.y - h - 2.0 * stray(f, i, 3, k)),
+        ui.canvas.Pt.new(c.x + w, c.y - h + 3.0 * k + 4.0 * stray(f, i, 4, k)),
+        ui.canvas.Pt.new(c.x + w + 1.5 * stray(f, i, 5, k), c.y + h - 3.0 * k - 4.0 * stray(f, i, 6, k)),
+        ui.canvas.Pt.new(c.x + w - 3.0 * k - 5.0 * stray(f, i, 7, k), c.y + h + 1.5 * stray(f, i, 8, k)),
+        ui.canvas.Pt.new(c.x - w + 3.0 * k + 5.0 * stray(f, i, 9, k), c.y + h),
+        ui.canvas.Pt.new(c.x - w - 1.5 * stray(f, i, 10, k), c.y + h - 3.0 * k - 4.0 * stray(f, i, 11, k)),
+    ]
+    stage.fill_polygon(pts, ink, alpha)
+}
+
+/// A narrow band that passes `x` once while `front` runs over it.
+priv fn band(front: f32, x: f32) -> f32 {
+    let behind = front - x
+    if behind < 0.0 { return 0.0 }
+    ui.clamp01(behind / 0.04) * (1.0 - bloodshot.smoother(ui.clamp01((behind - 0.04) / 0.3)))
+}
+
+/// The named nodes are bright, the crowd is dim until the signal reaches it. In the logo all are red.
+priv fn paint(f: Film, i: u64, k: Card, t: u64) -> ui.Color {
+    let lit = band(mix(-0.1, 1.5, span(t, 5.5, 6.5)), far_from_middle(f, i))
+    let own = if i <= WAVE { PAPER } else { bloodshot.mix_color(DIM, PAPER, lit) }
+    let red = bloodshot.mix_color(RED, INK, 0.22 * f.wobble[(i * 5) % 512] * (1.0 - span(t, 8.4, 8.9)))
+    let gleam = 0.55 * band(mix(-0.1, 1.5, span(t, 7.55, 8.4)), (k.c.y + 1560.0) / 3120.0)
+    let home = bloodshot.mix_color(red, PAPER, gleam)
+    bloodshot.mix_color(own, home, bloodshot.smoother(ui.clamp01((k.settled - 0.35) / 0.6)))
+}
+
+/// A filled disc.
+priv fn dot(mut sk: bloodshot.Sketch, x: f32, y: f32, r: f32, ink: ui.Color) {
+    sk.arc(bloodshot.ArcSpec { center: ui.canvas.Pt.new(x, y), radius: r * 0.5 }, ui.canvas.StrokeStyle { width: r, ink })
+}
+
+priv fn dash(mut sk: bloodshot.Sketch, x0: f32, x1: f32, y: f32, width: f32, ink: ui.Color) {
+    sk.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(x1, y), ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND })
+}
+
+/// A curve over `x0..x0 + w` around `y`: `v` sets its height and how tight it is.
+priv fn curve(mut sk: bloodshot.Sketch, x0: f32, w: f32, y: f32, high: f32, v: f32, phase: f32, steps: u64, st: ui.canvas.StrokeStyle) {
+    let turns = (1.2 + 0.9 * v) * 6.2831855
+    let last = ui.canvas.Pt.new(x0, y - high * v * std.f32.sin(phase))
+    for i in 1..steps + 1 {
+        let u = i.to_f32() / steps.to_f32()
+        let next = ui.canvas.Pt.new(x0 + w * u, y - high * v * std.f32.sin(phase + turns * u))
+        sk.line(last, next, st)
+        last = next
+    }
+}
+
+/// What the three named nodes show. `k` is the zoom, `a` how visible it is.
+priv fn draw_named(f: Film, i: u64, c: P, node: Card, k: f32, a: f32, t: u64, mut sk: bloodshot.Sketch, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let left = c.x - (node.w * 0.5 - 24.0) * k
+    let right = c.x + (node.w * 0.5 - 24.0) * k
+    let top = c.y - node.h * 0.5 * k
+    let ink = bloodshot.with_alpha(INK, a)
+    let faint = bloodshot.with_alpha(INK, 0.16 * a)
+    let name = if i == AMOUNT { "amount" } else if i == COLOR { "color" } else { "wave" }
+    bloodshot.draw_text(mut v, mut stage, "name$i", name, bloodshot.TextSpec { x: left, y: top + 14.0 * k, size_pt: 23.0 * k, face: MONO, ink })
+    if i == AMOUNT {
+        let u = value(t)
+        let y = c.y + KNOB_Y * k
+        let x = c.x + (u * 2.0 - 1.0) * TRAVEL * k
+        dash(mut sk, c.x - TRAVEL * k, c.x + TRAVEL * k, y, 8.0 * k, faint)
+        dash(mut sk, c.x - TRAVEL * k, x, y, 8.0 * k, bloodshot.with_alpha(shade(u), a))
+        let (_, down) = pointer(f, t)
+        let held = if t > bloodshot.ms(3100) { ui.clamp01(down) } else { 0.0 }
+        dot(mut sk, x, y, (16.0 + 3.0 * held) * k, ink)
+        dot(mut sk, x, y, 6.0 * k, bloodshot.with_alpha(PAPER, a))
+    } else if i == COLOR {
+        let wired = bloodshot.smoother(span(t, 2.1, 2.3))
+        let fill = bloodshot.mix_color(bloodshot.mix_color(PAPER, INK, 0.14), shade(late(t, 80)), wired)
+        let jump = 1.0 + 0.08 * band(span(t, 2.1, 2.5) * 1.5, 0.05)
+        let mid = P { x: c.x, y: c.y + 17.0 * k }
+        cut_card(f, 77, mid, (node.w * 0.5 - 24.0) * k * jump, (node.h * 0.5 - 35.0) * k * jump, 1.2 * k, fill, a, mut stage)
+    } else {
+        let y = c.y + 22.0 * k
+        let high = (node.h * 0.5 - 48.0) * k
+        dash(mut sk, left, right, y, 2.0 * k, faint)
+        let wired = ease_out(span(t, 2.8, 3.1))
+        let u = late(t, 160)
+        // The stripes of the curve would flash while the camera pulls back.
+        let calm = a * bloodshot.smoother(ui.clamp01((k - 0.62) / 0.25))
+        let line = ui.canvas.StrokeStyle { width: 6.0 * k, ink: bloodshot.with_alpha(bloodshot.mix_color(DIM, shade(u), wired), if t < bloodshot.ms(4400) { a } else { calm }), caps: ui.CAP_ROUND }
+        curve(mut sk, left, right - left, y, high, (0.15 + 0.85 * u) * wired, 0.0, 44, line)
+    }
+}
+
+/// Nodes in the crowd each carry something too: lines, a slider, a swatch or a curve.
+priv fn draw_crowd(f: Film, i: u64, c: P, node: Card, k: f32, a: f32, mut sk: bloodshot.Sketch) {
+    let ink = bloodshot.with_alpha(INK, 0.6 * a)
+    let x0 = c.x - (node.w * 0.5 - 18.0) * k
+    let x1 = c.x + (node.w * 0.5 - 18.0) * k
+    let u = f.wobble[(i * 3 + 1) % 512]
+    if i % 4 == 0 {
+        dash(mut sk, x0, mix(x0, x1, 0.5 + 0.5 * u), c.y - 9.0 * k, 6.0 * k, ink)
+        dash(mut sk, x0, mix(x0, x1, 0.9 - 0.5 * u), c.y + 9.0 * k, 6.0 * k, ink)
+    } else if i % 4 == 1 {
+        dash(mut sk, x0, x1, c.y, 4.0 * k, ink)
+        dot(mut sk, mix(x0, x1, u), c.y, 9.0 * k, ink)
+    } else if i % 4 == 2 {
+        dash(mut sk, x0 + 6.0 * k, x1 - 6.0 * k, c.y, 28.0 * k, bloodshot.with_alpha(shade(u), 0.45 * a))
+    } else {
+        curve(mut sk, x0, x1 - x0, c.y, 16.0 * k, 0.4 + 0.6 * u, 6.0 * u, 18, ui.canvas.StrokeStyle { width: 4.0 * k, ink, caps: ui.CAP_ROUND })
+    }
+}
+
+priv fn draw_nodes(f: Film, t: u64, cam: Cam, fade: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
+    stage.bleed_begin(v)
+    let sk = bloodshot.Sketch.new()
+    let part: u64 = 0
+    // What the nodes carry turns to noise when it is small.
+    let detail = ui.clamp01((cam.zoom - 0.24) / 0.14) * fade
+    for i in 0..500 {
+        let grow = pop(born(f, i, t))
+        if grow <= 0.0 { continue }
+        let node = card(f, i, t)
+        let c = cam.map(node.c)
+        let k = cam.zoom * grow
+        let w = node.w * 0.5 * k
+        let h = node.h * 0.5 * k
+        if c.x + w < -8.0 || c.x - w > f.cut.w + 8.0 || c.y + h < -8.0 || c.y - h > f.cut.h + 8.0 { continue }
+        cut_card(f, i, c, w, h, k * std.num.min<f32>(node.w / 140.0, 1.5), paint(f, i, node, t), fade, mut stage)
+        if detail <= 0.01 { continue }
+        let ring: f32 = if i <= WAVE { 7.5 } else { 5.0 }
+        for side in [-1.0f32, 1.0f32] {
+            // While they are alone, the slider has nothing coming in and the curve nothing going out.
+            if t < bloodshot.ms(4500) && (i == AMOUNT && side < 0.0 || i == WAVE && side > 0.0) { continue }
+            let x = c.x + side * (node.w * 0.5 - 2.0) * k
+            dot(mut sk, x, c.y, ring * 1.45 * k, bloodshot.with_alpha(RED, detail))
+            dot(mut sk, x, c.y, ring * 0.6 * k, bloodshot.with_alpha(INK, detail))
+        }
+        if i <= WAVE { draw_named(f, i, c, node, k, detail, t, mut sk, mut stage, mut v) } else { draw_crowd(f, i, c, node, k, detail, mut sk) }
+        if sk.n + 60 > bloodshot.SKETCH_CAP {
+            lay(mut v, f.cut, "marks$part", sk)
+            sk = bloodshot.Sketch.new()
+            part += 1
+        }
+    }
+    lay(mut v, f.cut, "marks$part", sk)
+    stage.record_dropped(sk.dropped.to_u64())
+    stage.bleed_end(v)
+    stage.layer_end(v)
+}
+
+/// The logo and the name. The strand with the knot is drawn as shapes, so it stays sharp up close.
+/// Only that strand stays bright on the way in: a face and letters rushing past would flash.
+priv fn draw_banner(cut: Cut, cam: Cam, t: u64, mut stage: bloodshot.Stage) {
+    if cam.zoom > 130.0 { return }
+    let full = ui.Rect.new(0.0, 0.0, cut.w, cut.h)
+    let late_on = bloodshot.smoother(span(t, 7.95, 8.3))
+    let opening = t < bloodshot.ms(4400)
+    let strand_on = if opening { 1.0 } else { late_on }
+    if strand_on <= 0.0 { return }
+    if cam.zoom < 3.0 {
+        let o = cam.map(P { x: 0.0, y: 0.0 })
+        let away = ui.clamp01(std.f32.ln(cam.zoom / (cut.rest_zoom * 1.03)) / std.f32.ln(1.9))
+        let mark_on = if opening { 1.0 - bloodshot.smoother(away) } else { late_on }
+        stage.image_clipped(1u32, ui.Rect.new(o.x, o.y, 860.0 * cam.zoom, 372.0 * cam.zoom), full, mark_on, false)
+        let type_on = type_alpha(t)
+        let k = cut.type_zoom
+        stage.image_clipped(2u32, ui.Rect.new(cut.type_at.x, cut.type_at.y, 860.0 * k, 372.0 * k), full, type_on, false)
+    }
+    for s in STRAND {
+        let a = cam.map(P { x: s[0], y: s[1] })
+        let b = cam.map(P { x: s[2], y: s[3] })
+        let c = cam.map(P { x: s[4], y: s[5] })
+        stage.tri(ui.engine.tri_solid(a.x, a.y, b.x, b.y, c.x, c.y, RED, strand_on, ui.engine.NO_CLIP, s[6].to_u32()))
+    }
+}
+
+priv fn type_alpha(t: u64) -> f32 { 1.0 - bloodshot.smoother(span(t, 0.45, 0.75)) + bloodshot.smoother(span(t, 9.0, 9.35)) }
+
+/// A line of the banner's type on a red strip that is pulled in from the left and out to the right.
+priv fn caption(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, w: f32, x: f32, y: f32, come: f32, go: f32) {
+    if come <= 0.0 || go >= 1.0 { return }
+    let left = x + (w + 28.0) * ease_in(go)
+    let right = x + (w + 28.0) * ease_out(come)
+    if right - left < 1.0 { return }
+    let strip: [ui.canvas.Pt; 5] = [
+        ui.canvas.Pt.new(left, y + 2.0), ui.canvas.Pt.new((left + right) * 0.5, y - 1.5), ui.canvas.Pt.new(right - 1.0, y + 1.0),
+        ui.canvas.Pt.new(right, y + 45.0), ui.canvas.Pt.new(left + 1.0, y + 47.0)
+    ]
+    stage.fill_polygon(strip, RED, 1.0)
+    let shown = ui.clamp01(come * 3.0 - 1.6) * ui.clamp01(1.0 - go * 3.0)
+    if shown > 0.01 {
+        let ink = bloodshot.with_alpha(ui.Color.srgb(255u8, 255u8, 255u8, 1.0), shown)
+        bloodshot.draw_text(mut v, mut stage, key, text, bloodshot.TextSpec { x: x + 14.0, y: y + 5.0, size_pt: 27.0, face: MONO, ink })
+    }
+}
+
+pub struct Rig { pub film: Film, pub one_w: f32, pub many_w: f32, pub count_w: f32 }
+
+priv const COUNT: str = "500 nodes, 600 edges"
+priv const WHERE: str = "desktop + web, early prototype"
+priv const LINK: str = "github.com/sisekipp/clotho"
+
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let cut = r.film.cut
+        let eye = look(cut, t)
+        let root = v.style(ui.Style { bg: .Some(INK) })
+        v.stack("root", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            draw_banner(cut, eye.banner, t, mut stage)
+            // Until the camera is close to the knot, there is nothing in it. At the end the logo takes over.
+            let fade = ui.clamp01((eye.banner.zoom - 14.0) / 22.0)
+            let shown = if t < bloodshot.ms(4400) { fade } else { 1.0 - bloodshot.smoother(span(t, 9.08, 9.35)) }
+            if shown > 0.0 {
+                draw_threads(r.film, t, eye.graph, shown, mut stage, mut v)
+                draw_nodes(r.film, t, eye.graph, shown, mut stage, mut v)
+            }
+            stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
+            stage.bleed_begin(v)
+            if t >= bloodshot.ms(1350) && t < bloodshot.ms(4800) {
+                let (hand, down) = pointer(r.film, t)
+                let at = eye.graph.map(hand)
+                let sk = bloodshot.Sketch.new()
+                bloodshot.draw_cursor(mut sk, bloodshot.CursorKind.Arrow, bloodshot.CursorSpec {
+                    x: at.x, y: at.y, scale: 2.1, click_down: ui.clamp01(down)
+                    alpha: span(t, 1.35, 1.5) * (1.0 - span(t, 4.55, 4.75))
+                })
+                lay(mut v, cut, "pointer", sk)
+            }
+            let x: f32 = if cut.tall { 32.0 } else { 40.0 }
+            let y = cut.h - 72.0
+            caption(mut v, mut stage, "one", "one thread,", r.one_w, x, y, span(t, 1.9, 2.3), span(t, 4.3, 4.6))
+            caption(mut v, mut stage, "many", "many nodes.", r.many_w, x, y, span(t, 5.1, 5.5), span(t, 8.0, 8.3))
+            let counted = span(t, 5.8, 6.1) * (1.0 - span(t, 7.9, 8.1))
+            if counted > 0.01 {
+                let size_pt: f32 = if cut.tall { 16.0 } else { 19.0 }
+                let left = cut.w - x - r.count_w - 12.0
+                let back: [ui.canvas.Pt; 4] = [
+                    ui.canvas.Pt.new(left, y + 6.0), ui.canvas.Pt.new(cut.w - x + 12.0, y + 4.0)
+                    ui.canvas.Pt.new(cut.w - x + 11.0, y + 41.0), ui.canvas.Pt.new(left + 1.0, y + 42.0)
+                ]
+                stage.fill_polygon(back, INK, counted)
+                bloodshot.draw_text(mut v, mut stage, "count", COUNT, bloodshot.TextSpec {
+                    x: cut.w - x - r.count_w, y: y + 23.0 - size_pt * 0.66, size_pt, face: MONO, ink: bloodshot.with_alpha(PAPER, counted)
+                })
+            }
+            let on = type_alpha(t)
+            if cut.tall && on > 0.01 {
+                let ink = bloodshot.with_alpha(PAPER, on)
+                bloodshot.draw_text(mut v, mut stage, "where", WHERE, bloodshot.TextSpec { x: 60.0, y: 590.0, size_pt: 17.0, face: MONO, ink })
+                bloodshot.draw_text(mut v, mut stage, "link", LINK, bloodshot.TextSpec { x: 60.0, y: 615.0, size_pt: 22.0, face: MONO, ink })
+            }
+            stage.bleed_end(v)
+            stage.layer_end(v)
+        }
+    }
+}
+
+/// Film time in nanoseconds at second `s`.
+priv fn at(s: f64) -> u64 { bloodshot.ms((s * 1000.0).to_u64()) }
+
+priv fn score(wav: str, length: u64) needs { std.sys.Fs } fails { bloodshot.Error } {
+    let track = audio.sfx.Track.new(length, 48000u32)
+    track.whoosh(at(0.6), 900.0, 180.0, 900.0, -0.3, 0.1, audio.sfx.FoleyLevel.Accent)
+    track.mouse_click(at(1.74), -0.2, 0.4)
+    track.add_harmonic_tick(2.1, 440.0, 0.0, -12.0)
+    track.mouse_click(at(2.44), 0.1, 0.4)
+    track.add_harmonic_tick(2.8, 554.4, 0.2, -12.0)
+    track.mouse_click(at(3.17), -0.2, 0.4)
+    // The slider is heard as a pitch that follows it.
+    track.whoosh(at(3.2), 430.0, 330.0, 880.0, -0.2, 0.2, audio.sfx.FoleyLevel.Accent)
+    track.whoosh(at(3.62), 360.0, 880.0, 440.0, 0.2, 0.0, audio.sfx.FoleyLevel.Accent)
+    track.whoosh(at(3.98), 380.0, 440.0, 780.0, 0.0, 0.2, audio.sfx.FoleyLevel.Accent)
+    track.add_harmonic_tick(4.36, 659.3, 0.2, -12.0)
+    // The wave of nodes: ticks that come faster and spread out.
+    for k in 0..24u64 {
+        let u = k.to_f64() / 23.0
+        let side: f32 = if k % 2 == 0 { -0.6 } else { 0.6 }
+        track.cascade_tick(at(4.55 + 1.1 * std.f64.sqrt(u)), k, side * u.to_f32(), audio.sfx.FoleyLevel.Shimmer)
+    }
+    track.whoosh(at(6.35), 1300.0, 160.0, 640.0, -0.4, 0.0, audio.sfx.FoleyLevel.Accent)
+    // The logo comes together.
+    track.add_harmonic_tick(7.6, 440.0, -0.2, -13.0)
+    track.add_harmonic_tick(7.75, 554.4, 0.0, -13.0)
+    track.add_harmonic_tick(7.9, 659.3, 0.2, -12.0)
+    track.proof_stamp(at(9.0), audio.sfx.FoleyLevel.Hero)
+    bloodshot.write_wav_i16(wav, track.master_clean(-18.0, -2.0))?
+}
+
+priv fn build_scene(move cut: Cut, path: Option<str>) -> bloodshot.Scene<Rig> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let font = "$ASSETS/mono.ttf"
+    if !bloodshot.register_font_file(font, MONO) { fail bloodshot.Error { kind: bloodshot.ErrorKind.Host, detail: "missing $font, run assets.py" } }
+    let length = bloodshot.ms(cut.length_ms)
+    let count_pt: f32 = if cut.tall { 16.0 } else { 19.0 }
+    let (wide_px, high_px) = if cut.tall { (1080u32, 1350u32) } else { (1920u32, 1080u32) }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Dive")
+    seq.seek(bloodshot.ms(1750))
+    let _ = seq.beat("One thread")
+    seq.seek(bloodshot.ms(4400))
+    let _ = seq.beat("Many nodes")
+    seq.seek(bloodshot.ms(6350))
+    let _ = seq.beat("Logo")
+    seq.seek(length)
+    let clips: Vec<bloodshot.AudioClip> = match path {
+        .Some(wav) => { score(wav, length)?; [bloodshot.AudioClip.single(wav)] }
+        .None => []
+    }
+    let spec = bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(8u8), temporal_loop: true, ..bloodshot.CanvasSpec.hd1080p60() }
+    bloodshot.Scene<Rig> {
+        title: "Clotho", duration_ns: length, tl: seq.compile_timeline()?
+        spec: spec.with_size_px(bloodshot.EvenPx(wide_px), bloodshot.EvenPx(high_px))
+        rig: Rig {
+            film: Film.new(cut)
+            one_w: bloodshot.exact_advance("one thread,", 27.0, MONO)
+            many_w: bloodshot.exact_advance("many nodes.", 27.0, MONO)
+            count_w: bloodshot.exact_advance(COUNT, count_pt, MONO)
+        }
+        fonts: [bloodshot.FontSpec { slot: MONO, spec: font }]
+        images: [bloodshot.ImageSpec { slot: 1u32, path: "$ASSETS/mark.png" }, bloodshot.ImageSpec { slot: 2u32, path: "$ASSETS/type.png" }]
+        // The logo rests across the loop, and the camera flies on purpose.
+        holds: [bloodshot.Span { start_ns: 0, end_ns: bloodshot.ms(500) }, bloodshot.Span { start_ns: bloodshot.ms(9300), end_ns: length }]
+        whips: [bloodshot.Span { start_ns: bloodshot.ms(450), end_ns: bloodshot.ms(9400) }]
+        auto_glide: true, audio: clips
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try {
+            params.apply_cli_overrides()?
+            let post = params.boolean(bloodshot.BoolParam { name: "post", initial: false, help: "the tall cut, 4:5, with the link" })?
+            let .Some(opts) = params.finish()? else { return 0u8 }
+            let cut = if post { Cut.post() } else { Cut.wide() }
+            if !opts.uses_audio() { return bloodshot.run_scene_cli(build_scene(cut, .None)?, opts) }
+            bloodshot.run_scene_cli(build_scene(cut, .Some("$ASSETS/score.wav"))?, opts)
+        } catch {
+            e => { std.sys.Stdio.eprintln("Clotho: ${e.detail}"); 1u8 }
+        }
+    }
+}
