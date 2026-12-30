@@ -11,6 +11,7 @@ priv enum Op<N, E> {
     SetHandles { id: NodeId, handles: Vec<Handle> }
     SetNodeData { id: NodeId, data: N }
     SetEdgeData { id: EdgeId, data: E }
+    SetEnds { id: EdgeId, from: Port, to: Port }
 }
 
 /// The ops that take one step back, to be run from last to first.
@@ -178,6 +179,13 @@ priv fn run<N, E>(mut e: Editor<N, E>, move op: Op<N, E>) -> Op<N, E> {
             let Edge { id: _, from, to, data: was } = e.edges.remove(i) catch { std.NotFound { .. } => return Op<N, E>.SetEdgeData { id, data: move data } }
             e.edges.insert(i, Edge<E> { id, from, to, data: move data }) ?? ()
             Op<N, E>.SetEdgeData { id, data: move was }
+        }
+        .SetEnds { id, from, to } => {
+            let i = first_from(e.edges, id.raw, { x => x.id.raw })
+            let back = Op<N, E>.SetEnds { id, from: e.edges[i].from, to: e.edges[i].to }
+            e.edges[i].from = from
+            e.edges[i].to = to
+            back
         }
     }
 }

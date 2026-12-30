@@ -126,6 +126,21 @@ pub fn Editor.connect_if<N, E>(mut e: Editor<N, E>, from: Port, to: Port, move d
     add_edge(mut e, from, to, move data)
 }
 
+/// Moves an edge to other handles. It keeps its id and data, and the rules are those of
+/// [[Editor.connect]], except that the edge is not in its own way.
+pub fn Editor.reconnect<N, E>(mut e: Editor<N, E>, id: EdgeId, from: Port, to: Port) fails { UnknownEdge, Rejected } {
+    e.reconnect_if(id, from, to, { (_a: Node<N>, _x: Handle, _b: Node<N>, _y: Handle) -> bool => true })?
+}
+
+/// As [[Editor.reconnect]], if `rule` agrees. See [[Editor.check_link_if]].
+pub fn Editor.reconnect_if<N, E>(mut e: Editor<N, E>, id: EdgeId, from: Port, to: Port, rule: (Node<N>, Handle, Node<N>, Handle) -> bool) fails { UnknownEdge, Rejected } {
+    let .Some(i) = edge_index(e.edges, id) else { fail UnknownEdge { id } }
+    if e.edges[i].from == from && e.edges[i].to == to { return }
+    // The old ends differ, so the edge cannot count as its own duplicate.
+    e.check_link_if(from, to, rule)?
+    edit(mut e, Op<N, E>.SetEnds { id, from, to })
+}
+
 /// Removes a node and the edges on it.
 pub fn Editor.remove_node<N, E>(mut e: Editor<N, E>, id: NodeId) fails { UnknownNode } {
     let _ = index_of_node(e, id)?

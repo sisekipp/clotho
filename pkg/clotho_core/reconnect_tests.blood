@@ -1,0 +1,53 @@
+/// The scenarios of "Reconnect an edge" in the spec `graph-model`.
+namespace clotho_core
+
+test "a moved edge keeps its id, data and place, and moving is one step" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let c = add(mut e, "c", 400.0)
+    let first = e.connect(out(a), into(b), "first")?
+    let _ = e.connect(out(b), into(c), "second")?
+    let was = snapshot(e)
+    e.reconnect(first, out(a), into(c))?
+    let x = e.edges[0]
+    assert x.id == first && x.data == "first" && x.from == out(a) && x.to == into(c)
+    let now = snapshot(e)
+    assert e.undo() && snapshot(e) == was && e.redo() && snapshot(e) == now
+}
+
+test "an edge moves only where a new one could be" {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let c = add(mut e, "c", 400.0)
+    let ab = e.connect(out(a), into(b), "ab")?
+    let ac = e.connect(out(a), into(c), "ac")?
+    let was = snapshot(e)
+    let steps = e.history.undo.len()
+    // Where it is already.
+    e.reconnect(ab, out(a), into(b))?
+    assert move_error(mut e, ab, out(a), into(c)) == .Some(.Exists { edge: ac })
+    assert move_error(mut e, ab, out(a), into(a)) == .Some(.SameNode)
+    assert move_error(mut e, ab, into(b), out(a)) == .Some(.WrongDirection)
+    assert move_error(mut e, ab, out(a), .{ node: c, handle: 77 }) == .Some(.UnknownPort { port: .{ node: c, handle: 77 } })
+    let refused = false
+    e.reconnect_if(ab, out(c), into(b), { (_a: Node<Label>, _x: Handle, _b: Node<Label>, _y: Handle) -> bool => false }) catch {
+        Rejected.Refused => { refused = true }
+        _ => {}
+    }
+    assert refused && snapshot(e) == was && e.history.undo.len() == steps
+}
+
+priv fn move_error(mut e: Editor<Label, str>, id: EdgeId, from: Port, to: Port) -> Option<Rejected> {
+    let why: Option<Rejected> = .None
+    try { e.reconnect(id, from, to)? } catch {
+        UnknownEdge { .. } => {}
+        Rejected.Exists { edge } => { why = .Some(.Exists { edge }) }
+        Rejected.UnknownPort { port } => { why = .Some(.UnknownPort { port }) }
+        Rejected.SameNode => { why = .Some(.SameNode) }
+        Rejected.WrongDirection => { why = .Some(.WrongDirection) }
+        Rejected.Refused => { why = .Some(.Refused) }
+    }
+    why
+}
