@@ -28,6 +28,32 @@ The canvas SHALL offer curves, straight lines and steps with rounded corners, al
 - **WHEN** B lies to the left of A
 - **THEN** the edge still leaves A to the right and arrives at B from the left
 
+### Requirement: Own path
+The canvas SHALL let an edge run through points that the application gives, and treat it like any other edge in all other respects.
+
+#### Scenario: Through two points
+- **WHEN** the application gives an edge two points beside the direct way
+- **THEN** the edge runs from its source through both to its target
+
+#### Scenario: Click, label and arrowhead
+- **WHEN** an edge with an own path has a label and an arrowhead
+- **THEN** the label sits in the middle of the path, the arrowhead follows its last piece, and a click on the path selects the edge
+
+#### Scenario: Drag a node
+- **WHEN** the application calculates the path from the ends of the edge and the user drags one of its nodes
+- **THEN** the path follows in the same frame
+
+### Requirement: Own drawing
+The canvas SHALL let the application draw along an edge with everything the drawing surface of `ui` offers, on top of the line or instead of it.
+
+#### Scenario: Instead of the line
+- **WHEN** the application hides the line of an edge and draws its own
+- **THEN** only the own drawing shows, and a click on the path still selects the edge
+
+#### Scenario: Pan and zoom
+- **WHEN** the user pans or zooms
+- **THEN** the own drawing stays on the edge
+
 ### Requirement: Arrowheads
 The canvas SHALL draw an open or filled arrowhead at either end if the application asks for it, in the color of the edge, with the tip at the outside of the handle.
 

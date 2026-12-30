@@ -73,6 +73,22 @@ While dragging, the edge shows from its other end to the pointer. Letting go ove
 
 In the core this is `e.reconnect(id, from, to)`. It follows the rules for new edges, does not count the edge itself as a duplicate, and keeps id and data. The application's rule from `Flow.update` is asked as well; the data that it returns is not used.
 
+### 7. Own paths and own drawing are two separate things
+
+```blood
+// Where it runs: any points in world units between the two handles.
+clotho.EdgeLook { shape: .Through { points: wave(s.flow.edge_ends(e)) }, line: .Hidden }
+
+// What it looks like: anything the canvas of `ui` can draw.
+clotho.edge_paint(s.flow, mut v, area, e, look_of(e)) { mut c, path, time => c.arc(path.at(0.5), 6.0 * path.zoom, 0.0, 6.28, ink) }
+```
+
+Clotho has to know where an edge runs, or it could not be clicked, labeled or given arrowheads. So the application gives the path as points and not as drawing code. The points are joined with straight lines; close together they make any curve. `Flow.edge_ends` tells where the edge begins and ends, also in the middle of a drag.
+
+`edge_paint` is called in the body of the canvas, before the nodes, like a label. The application draws in view points and asks the path for positions along it. `line` is `.Solid`, `.Dashed` or `.Hidden`; a hidden line can still be clicked where it would be.
+
+React Flow mixes both in one component per kind of edge, which draws an SVG path and may put a wider invisible one above it for the mouse. Here the clickable area always comes from the path.
+
 ## What was tested
 
 In a throwaway copy with Blood 0.0.26, in Chromium on Linux:
@@ -81,6 +97,7 @@ In a throwaway copy with Blood 0.0.26, in Chromium on Linux:
 - Pulses move without any input.
 - The closure compiles for drawing and in the handler for input, in the native and in the WebAssembly build. A function stored in `Flow` does not compile in the browser build.
 - A label can be placed in the middle of an edge.
+- An edge through two points of the application, and circles that the application draws along a curve.
 
 Not tested: speed with 600 arrowheads or labels, and the picture on the desktop.
 
@@ -89,5 +106,6 @@ Not tested: speed with 600 arrowheads or labels, and the picture on the desktop.
 - [600 arrowheads are up to 1,800 more strokes, and Chrome needs up to 9.4 of 10 ms per frame when panning with names] → Measure early (task 2.3). Below a size at which arrowheads can be made out, they are left out.
 - [Pulses keep the display busy as long as they are visible] → Off by default, and the documentation says so.
 - [Pulses move even if the system asks for reduced motion, because `ui` does not stop them and does not tell the canvas about the setting] → The documentation says so. An application that knows the setting can leave `flowing` out.
+- [Each edge that the application draws itself needs a drawing surface of its own] → Meant for some edges, not for all 600. The documentation says so.
 - [Dashes start anew at each piece of a curve, so a gap can be longer or shorter there] → Accepted. The dashes are meant to tell edges apart.
 - [An application uses different looks for the canvas and the label] → The label then sits beside the edge. The documentation shows one function for both.

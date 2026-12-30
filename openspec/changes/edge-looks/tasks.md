@@ -12,14 +12,16 @@
 - [ ] 2.3 Measure with 600 filled arrowheads on the reference device; done when 95 percent of the frames in Chrome and on the desktop take at most 16.7 ms and the values are in `docs/canvas.md`
 - [ ] 2.4 Hit testing by shape; done when the tests for "Click what is visible" pass
 
-## 3. Labels and reconnecting
+## 3. Own edges, labels and reconnecting
 
-- [ ] 3.1 `edge_label`; done when the tests for "Labels" pass
-- [ ] 3.2 Drag the end of a selected edge; done when the tests for "Reconnect by dragging" pass
+- [ ] 3.1 Own path and `Flow.edge_ends`; done when the tests for "Own path" pass
+- [ ] 3.2 `edge_paint`; done when the tests for "Own drawing" pass
+- [ ] 3.3 `edge_label`; done when the tests for "Labels" pass
+- [ ] 3.4 Drag the end of a selected edge; done when the tests for "Reconnect by dragging" pass
 
 ## 4. Completion
 
-- [ ] 4.1 Show arrowheads and labels in `examples/flow`; done when looks, labels and reconnecting were tried by hand on the Mac and in Chrome
+- [ ] 4.1 Show arrowheads and labels in `examples/flow`; done when looks, labels, an own edge and reconnecting were tried by hand on the Mac and in Chrome
 - [ ] 4.2 Extend `replay.mjs` with reconnecting; done when the native and the WebAssembly build report the same end state
 - [ ] 4.3 Describe it in the README; done when the code shown compiles unchanged
 
