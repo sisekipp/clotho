@@ -17,6 +17,22 @@ Clotho is going to be a library for node editors in [Blood](https://github.com/a
 lines you can draw. It takes the ideas of [React Flow](https://reactflow.dev), such as nodes, edges and handles, and builds them on
 Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md) library.
 
+<div align="center">
+
+<a href="docs/media/clotho.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/clotho-still.webp">
+    <img src="docs/media/clotho.webp" alt="The camera dives through the knot in Clotho's logo. A pointer drags a slider, and the change runs along a red thread to a color and on to a wave. Then the view pulls back to 500 connected nodes, which come together to form the face of the logo." width="860">
+  </picture>
+</a>
+
+[Watch with sound · 10 s](docs/media/clotho.mp4) · [How it was made](tools/film)
+
+</div>
+
+It is an animation, not a screen recording: Clotho has no nodes with sliders yet. The [prototype](spikes/canvas) already
+runs a graph of the same size, 500 nodes and 600 edges.
+
 ## What it will be
 
 - **One editor, web and desktop.** The same Blood code should run in a native window and in the browser. Both are tested from the
