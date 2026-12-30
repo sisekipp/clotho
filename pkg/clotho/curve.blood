@@ -1,0 +1,71 @@
+/// The shape of an edge, in view points.
+namespace clotho
+
+@derive(Copy)
+priv struct Curve { a: clotho_core.Point, b: clotho_core.Point, c: clotho_core.Point, d: clotho_core.Point }
+
+/// How finely [[curve_distance]] follows the curve.
+const PIECES: u32 = 32
+
+priv fn opposite(s: clotho_core.Side) -> clotho_core.Side {
+    match s { .Left => .Right, .Right => .Left, .Top => .Bottom, .Bottom => .Top }
+}
+
+/// The point that pulls the curve straight out of `side`.
+priv fn pull(p: clotho_core.Point, side: clotho_core.Side, other: clotho_core.Point, zoom: f32) -> clotho_core.Point {
+    let least = 30.0 * zoom
+    let across = std.f32.max(std.f32.abs(other.x - p.x) * 0.5, least)
+    let down = std.f32.max(std.f32.abs(other.y - p.y) * 0.5, least)
+    match side {
+        .Left => .{ x: p.x - across, y: p.y }
+        .Right => .{ x: p.x + across, y: p.y }
+        .Top => .{ x: p.x, y: p.y - down }
+        .Bottom => .{ x: p.x, y: p.y + down }
+    }
+}
+
+/// The curve that leaves `from` and arrives at `to` straight, each on its side.
+priv fn curve(from: clotho_core.Point, from_side: clotho_core.Side, to: clotho_core.Point, to_side: clotho_core.Side, zoom: f32) -> Curve {
+    Curve { a: from, b: pull(from, from_side, to, zoom), c: pull(to, to_side, from, zoom), d: to }
+}
+
+/// A rectangle that the curve never leaves.
+priv fn hull(k: Curve) -> clotho_core.Rect {
+    clotho_core.Rect.from_corners(k.a, k.b).union(clotho_core.Rect.from_corners(k.c, k.d))
+}
+
+/// The place `t` of the way along, from 0 to 1.
+priv fn Curve.at(k: Curve, t: f32) -> clotho_core.Point {
+    let s = 1.0 - t
+    let (a, b, c, d) = (s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t)
+    .{ x: a * k.a.x + b * k.b.x + c * k.c.x + d * k.d.x, y: a * k.a.y + b * k.b.y + c * k.c.y + d * k.d.y }
+}
+
+/// How far `p` is from the curve, if that is at most `reach`.
+priv fn curve_distance(k: Curve, p: clotho_core.Point, reach: f32) -> Option<f32> {
+    let near = clotho_core.Rect { x: p.x - reach, y: p.y - reach, w: reach * 2.0, h: reach * 2.0 }
+    if !hull(k).touches(near) { return .None }
+    let best = std.f32.INFINITY
+    let from = k.a
+    for i in 0..PIECES {
+        let to = k.at((i + 1).to_f32() / PIECES.to_f32())
+        best = std.f32.min(best, segment_distance(p, from, to))
+        from = to
+    }
+    if best <= reach { .Some(best) } else { .None }
+}
+
+priv fn distance(a: clotho_core.Point, b: clotho_core.Point) -> f32 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    std.f32.sqrt(dx * dx + dy * dy)
+}
+
+priv fn segment_distance(p: clotho_core.Point, a: clotho_core.Point, b: clotho_core.Point) -> f32 {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let len = dx * dx + dy * dy
+    if !(len > 0.0) { return distance(p, a) }
+    let t = std.f32.max(0.0, std.f32.min(1.0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len))
+    distance(p, .{ x: a.x + t * dx, y: a.y + t * dy })
+}

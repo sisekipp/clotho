@@ -1,0 +1,11 @@
+/// A small node editor built with `clotho`: numbers and texts flow along the edges. Shared by desktop and browser.
+Package {
+    name: "flow_example"
+    caps: []
+    test_caps: [.Stdio]
+    deps: [
+        Dep { name: "clotho" }
+        Dep { name: "clotho_core" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

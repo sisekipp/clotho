@@ -1,0 +1,10 @@
+/// A node canvas for `ui`: draws a graph from `clotho_core` and lets people edit it with mouse and keyboard.
+Package {
+    name: "clotho"
+    caps: []
+    test_caps: [.Stdio]
+    deps: [
+        Dep { name: "clotho_core" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

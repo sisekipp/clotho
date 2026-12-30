@@ -1,0 +1,188 @@
+/// The program: a sidebar with buttons, and the canvas next to it.
+namespace flow_example
+
+const SIDEBAR: f32 = 168.0
+
+pub struct State {
+    pub flow: clotho.Flow<Kind, ()>
+    /// Recalculated whenever the graph changes.
+    pub results: Map<clotho_core.NodeId, i64>
+    pub dark: bool
+    /// Where the next new node goes, so that new ones do not hide each other.
+    added: u32
+}
+
+pub enum Msg {
+    Flow(clotho.Msg)
+    Add { k: Kind }
+    Rename { id: clotho_core.NodeId, to: str }
+    Double { id: clotho_core.NodeId }
+    Undo
+    Redo
+    Fit { area: clotho_core.Size }
+    Theme
+    Lock
+}
+
+/// Four nodes that add two numbers and label the result.
+pub fn State.new() -> State fails { clotho_core.BadNode, clotho_core.Rejected } {
+    let s = State { flow: clotho.Flow.new<Kind, ()>(ui.Theme.dark()), results: Map.new<clotho_core.NodeId, i64>(), dark: true, added: 0 }
+    let e = clotho_core.Editor.new<Kind, ()>()
+    let two = put(mut e, 60.0, 120.0, .Number { text: "2" })?
+    let three = put(mut e, 60.0, 260.0, .Number { text: "3" })?
+    let sum = put(mut e, 340.0, 200.0, .Sum)?
+    let label = put(mut e, 420.0, 40.0, .Text { text: "Result" })?
+    let show = put(mut e, 640.0, 200.0, .Show)?
+    let number = OUT + NUMBER
+    let _ = e.connect(.{ node: two, handle: number }, .{ node: sum, handle: NUMBER }, ())?
+    let _ = e.connect(.{ node: three, handle: number }, .{ node: sum, handle: SECOND_NUMBER }, ())?
+    let _ = e.connect(.{ node: sum, handle: number }, .{ node: show, handle: NUMBER }, ())?
+    let _ = e.connect(.{ node: label, handle: OUT + TEXT }, .{ node: show, handle: TEXT }, ())?
+    // The start is not something to undo.
+    e.set_undo_limit(0)
+    e.set_undo_limit(200)
+    s.flow.editor = move e
+    s.results = numbers(s.flow.editor)
+    s
+}
+
+/// 500 nodes and about 600 edges, for measuring.
+pub fn State.large() -> State fails { clotho_core.BadNode, clotho_core.Rejected } {
+    let s = State.new()?
+    let e = clotho_core.Editor.new<Kind, ()>()
+    let ids: Vec<clotho_core.NodeId> = []
+    for i in 0..500u32 { ids.push(put(mut e, (i % 25).to_f32() * 200.0, (i / 25).to_f32() * 110.0, .Sum)?) }
+    for i in 0..500u64 {
+        if i % 25 != 24 { let _ = e.connect(.{ node: ids[i], handle: OUT + NUMBER }, .{ node: ids[i + 1], handle: NUMBER }, ())? }
+    }
+    for i in 0..120u64 { let _ = e.connect(.{ node: ids[i * 3], handle: OUT + NUMBER }, .{ node: ids[i * 3 + 101], handle: SECOND_NUMBER }, ())? }
+    e.viewport = e.viewport.zoomed(.{ x: 0.0, y: 0.0 }, 0.2).panned(20.0, 40.0)
+    s.flow.editor = move e
+    s.results = numbers(s.flow.editor)
+    s
+}
+
+priv fn theme(s: State) -> ui.Theme { if s.dark { ui.Theme.dark() } else { ui.Theme.light() } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let area = clotho_core.Size { w: std.f32.max(v.width() - SIDEBAR, 0.0), h: v.height() }
+    let t = theme(s)
+    let page = v.style(ui.Style { bg: .Some(t.surface), color: .Some(t.text) })
+    v.row("root", ui.Box { style: page, w: .Fill, h: .Fill }) { mut v =>
+        sidebar(s, mut v, area)
+        clotho.canvas(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }) { mut v =>
+            for n in s.flow.editor.nodes() {
+                clotho.node(s.flow, mut v, area, n) { mut v, n, move look => content(s, mut v, n, look) }
+            }
+        }
+    }
+}
+
+priv fn sidebar(s: State, mut v: ui.View<Msg>, area: clotho_core.Size) {
+    let t = theme(s)
+    let button = v.style(ui.Style {
+        bg: .Some(t.bg), hover_bg: .Some(t.border), border: .Some(t.border), border_w: 1.0, radius: 6.0
+        color: .Some(t.text), pad: ui.Insets.xy(10.0, 0.0)
+    })
+    let hint = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR), h: .Fill, gap: 6.0, pad: ui.Insets.all(12.0) }) { mut v =>
+        v.text_box("add", "Add a node", .Fill, .Hug, hint)
+        entry(mut v, button, "Number", Msg.Add { k: .Number { text: "1" } })
+        entry(mut v, button, "Text", Msg.Add { k: .Text { text: "Hello" } })
+        entry(mut v, button, "Sum", Msg.Add { k: .Sum })
+        entry(mut v, button, "Show", Msg.Add { k: .Show })
+        v.text_box("edit", "Edit", .Fill, .Hug, hint)
+        entry(mut v, button, "Undo", .Undo)
+        entry(mut v, button, "Redo", .Redo)
+        v.text_box("view", "View", .Fill, .Hug, hint)
+        entry(mut v, button, "Fit", .Fit { area })
+        entry(mut v, button, if s.dark { "Light" } else { "Dark" }, .Theme)
+        entry(mut v, button, if s.flow.view_only { "Unlock" } else { "Lock" }, .Lock)
+    }
+}
+
+priv fn entry(mut v: ui.View<Msg>, style: ui.StyleId, label: str, move m: Msg) {
+    v.button_box(label, label, .Fill, .Fixed(30.0), style, move m)
+}
+
+/// What a node looks like inside. Every size goes through `look.px`, so that it grows with the zoom.
+priv fn content(s: State, mut v: ui.View<Msg>, n: clotho_core.Node<Kind>, look: clotho.Look) {
+    let t = theme(s)
+    let id = n.id
+    let card = v.style(ui.Style { bg: .Some(t.surface), border: .Some(t.border), border_w: look.px(1.0), radius: look.px(8.0) })
+    v.col("card", ui.Box { style: card, w: .Fill, h: .Fill, gap: look.px(6.0), pad: ui.Insets.xy(look.px(12.0), look.px(9.0)) }) { mut v =>
+        // Below this zoom nobody can read it, and leaving it out saves most of the work.
+        if look.zoom < 0.3 { return }
+        let small = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(look.px(11.0), ui.FACE_REGULAR) })
+        let large = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(look.px(16.0), ui.FACE_REGULAR) })
+        let input = v.style(ui.Style { bg: .Some(t.bg), border: .Some(t.border), border_w: look.px(1.0), radius: look.px(5.0), color: .Some(t.text), pad: ui.Insets.xy(look.px(8.0), 0.0), font: ui.Font.sized(look.px(14.0), ui.FACE_REGULAR) })
+        let spec = ui.FieldSpec { h: .Fixed(look.px(32.0)), style: input }
+        v.text_box("title", title(n.data), .Fill, .Hug, small)
+        match n.data {
+            .Number { text } => v.row("line", ui.Box { gap: look.px(6.0) }) { mut v =>
+                v.field("value", "Number", text, spec) { move to => Msg.Rename { id, to: move to } }
+                v.button_box("double", "×2", .Fixed(look.px(40.0)), .Fixed(look.px(32.0)), input, Msg.Double { id })
+            }
+            .Text { text } => v.field("value", "Text", text, spec) { move to => Msg.Rename { id, to: move to } }
+            .Sum => v.text_box("sum", "${s.results.get(id) ?? 0}", .Fill, .Hug, large)
+            .Show => v.text_box("shown", "${text_of(s.flow.editor, id)}: ${s.results.get(id) ?? 0}", .Fill, .Hug, large)
+        }
+    }
+}
+
+pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let changed = true
+    match move m {
+        .Flow(m) => {
+            let change = s.flow.update(m, mut cmds, { m => Msg.Flow(m) }) { _from, x, _to, y => if may_link(x, y) { .Some(()) } else { .None } }
+            changed = change == .Graph
+        }
+        .Add { k } => add(mut s, move k)
+        .Rename { id, to } => rename(mut s, id, move to)
+        .Double { id } => {
+            let twice = (s.results.get(id) ?? 0).wrapping_mul(2)
+            rename(mut s, id, "$twice")
+        }
+        .Undo => { let _ = s.flow.editor.undo() }
+        .Redo => { let _ = s.flow.editor.redo() }
+        .Fit { area } => s.flow.editor.fit_all(area, 40.0)
+        .Theme => {
+            s.dark = !s.dark
+            s.flow.colors = clotho.Colors.of(theme(s))
+        }
+        .Lock => s.flow.view_only = !s.flow.view_only
+    }
+    if changed { s.results = numbers(s.flow.editor) }
+    cmds
+}
+
+priv fn add(mut s: State, move k: Kind) {
+    if s.flow.view_only { return }
+    let step = (s.added % 8).to_f32() * 24.0
+    s.added += 1
+    let at = s.flow.editor.viewport.to_world(.{ x: 40.0 + step, y: 40.0 + step })
+    // Only a view moved beyond all numbers could make this fail, and then there is nothing to add to.
+    let _ = put(mut s.flow.editor, at.x, at.y, move k) catch { _ => return }
+}
+
+priv fn rename(mut s: State, id: clotho_core.NodeId, move to: str) {
+    if s.flow.view_only { return }
+    let .Some(n) = s.flow.editor.node(id) else { return }
+    let k: Kind = if n.data is .Text { .. } { .Text { text: move to } } else { .Number { text: move to } }
+    s.flow.editor.set_node_data(id, move k) catch { _gone => {} }
+}
+
+/// Positions, edges and view as one number, for comparing platforms.
+pub fn State.digest(s: State) -> u64 {
+    let h: u64 = 1469598103934665603
+    for n in s.flow.editor.nodes() {
+        h = mix(mix(mix(h, n.at.x.to_bits()), n.at.y.to_bits()), if s.flow.editor.is_node_selected(n.id) { 1 } else { 0 })
+        h = mix(h, ((s.results.get(n.id) ?? 0) % 1000003 + 1000003).to_u32())
+    }
+    for e in s.flow.editor.edges() { h = mix(mix(h, e.from.node.to_u64().to_u32()), e.to.node.to_u64().to_u32()) }
+    let v = s.flow.editor.viewport
+    mix(mix(mix(h, v.offset().x.to_bits()), v.offset().y.to_bits()), v.zoom().to_bits())
+}
+
+@overflow(wrap)
+priv fn mix(h: u64, bits: u32) -> u64 { (h ^ bits.to_u64()) * 1099511628211 }

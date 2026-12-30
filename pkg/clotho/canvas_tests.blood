@@ -1,0 +1,592 @@
+/// Drives the canvas through the real layout and input routing of `ui`, without a window.
+/// The test program shows a sidebar 200 points wide and next to it two canvases of 500 by 600.
+namespace clotho
+
+const SIDE: f32 = 200.0
+const AREA: clotho_core.Size = clotho_core.Size { w: 500.0, h: 600.0 }
+const CMD: u32 = 1
+const SHIFT: u32 = 2
+const BACKSPACE: i32 = 127
+const DELETE: i32 = 63272
+const ESCAPE: i32 = 27
+const KEY_A: i32 = 97
+const KEY_Z: i32 = 122
+const IN: u32 = 1
+const OUT: u32 = 2
+
+enum Body { Plain, Field { text: str }, Button }
+
+struct App {
+    a: Flow<Body, u32>
+    b: Flow<Body, u32>
+    /// Every node the button was pressed in.
+    pressed: Vec<clotho_core.NodeId>
+    side: u32
+    /// What the inputs changed, without the ones that changed nothing.
+    changes: Vec<Change>
+    /// The node that refuses all connections, if any.
+    closed: Option<clotho_core.NodeId>
+}
+
+enum AppMsg {
+    A(Msg)
+    B(Msg)
+    Side
+    Press { id: clotho_core.NodeId }
+    Rename { id: clotho_core.NodeId, to: str }
+}
+
+fn body(mut v: ui.View<AppMsg>, n: clotho_core.Node<Body>, look: Look) {
+    let id = n.id
+    match n.data {
+        .Plain => {
+            let st = v.style(ui.Style { font: ui.Font.sized(look.px(13.0), ui.FACE_REGULAR) })
+            v.text("label", "Node", st)
+        }
+        .Field { text } => v.field("name", "Name", text, ui.FieldSpec {}) { move to => AppMsg.Rename { id, to: move to } }
+        .Button => v.button("go", "Go", AppMsg.Press { id })
+    }
+}
+
+fn draw(s: App, mut v: ui.View<AppMsg>) {
+    v.row("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.button_box("side", "Side", .Fixed(SIDE), .Fill, ui.StyleId.none(), AppMsg.Side)
+        canvas(s.a, mut v, "a", AREA, { m => AppMsg.A(m) }) { mut v =>
+            for n in s.a.editor.nodes() { node(s.a, mut v, AREA, n) { mut v, n, move look => body(mut v, n, look) } }
+        }
+        canvas(s.b, mut v, "b", AREA, { m => AppMsg.B(m) }) { mut v =>
+            for n in s.b.editor.nodes() { node(s.b, mut v, AREA, n) { mut v, n, move look => body(mut v, n, look) } }
+        }
+    }
+}
+
+fn on(mut s: App, move m: AppMsg, move cmds: ui.Cmds<AppMsg>) -> ui.Cmds<AppMsg> {
+    let closed = s.closed
+    match move m {
+        .A(m) => {
+            let c = s.a.update(m, mut cmds, { m => AppMsg.A(m) }) { from, x, to, _y =>
+                if closed == .Some(to.id) || closed == .Some(from.id) { .None } else { .Some(x.id * 100) }
+            }
+            if c != .Nothing { s.changes.push(c) }
+        }
+        .B(m) => { let _ = s.b.update(m, mut cmds, { m => AppMsg.B(m) }) { _a, _x, _b, _y => .Some(0u32) } }
+        .Side => s.side += 1
+        .Press { id } => s.pressed.push(id)
+        .Rename { id, to } => s.a.editor.set_node_data(id, Body.Field { text: move to }) catch { _ => {} }
+    }
+    cmds
+}
+
+/// The program with its window.
+struct Rig { s: App, w: ui.Scene<AppMsg>, sh: ui.Window }
+
+fn Rig.new() -> Rig {
+    let theme = ui.Theme.dark()
+    let w = ui.Scene.open<AppMsg>(4096, 1200.0, 600.0)
+    w.prefer(.Instant)
+    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], side: 0, changes: [], closed: .None }
+    Rig { s: move s, w: move w, sh: ui.Window.headless(.Dark) }
+}
+
+fn Rig.frame(mut r: Rig) {
+    r.w.invalidate()
+    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
+}
+
+fn Rig.event(mut r: Rig, kind: u32, mods: u32, a: i32, b: i32) {
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: r.w.now_ns + 1000000 }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut r.w, mut r.s, draw, on)
+    r.frame()
+}
+
+/// A pointer event at a point of canvas A.
+fn Rig.point(mut r: Rig, kind: u32, mods: u32, x: f32, y: f32) {
+    r.event(kind, mods, ((x + SIDE) * 16.0).to_i32(), (y * 16.0).to_i32())
+}
+
+fn Rig.down(mut r: Rig, x: f32, y: f32, mods: u32) { r.point(ui.engine.EV_DOWN, mods, x, y) }
+fn Rig.to(mut r: Rig, x: f32, y: f32) { r.point(ui.engine.EV_MOVE, 0, x, y) }
+fn Rig.up(mut r: Rig, x: f32, y: f32) { r.point(ui.engine.EV_UP, 0, x, y) }
+fn Rig.click(mut r: Rig, x: f32, y: f32, mods: u32) { r.down(x, y, mods); r.point(ui.engine.EV_UP, mods, x, y) }
+fn Rig.key(mut r: Rig, code: i32, mods: u32) { r.event(ui.engine.EV_KEY, mods, code, 0) }
+
+/// Presses at the first point, moves to the second in two steps, and lets go.
+fn Rig.drag(mut r: Rig, x0: f32, y0: f32, x1: f32, y1: f32, mods: u32) {
+    r.down(x0, y0, mods)
+    r.to((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+    r.to(x1, y1)
+    r.up(x1, y1)
+}
+
+fn Rig.wheel(mut r: Rig, x: f32, y: f32, dy: f32) {
+    r.w.input_with(mut r.s, .Wheel { x: x + SIDE, y, dy }, draw, on)
+    r.frame()
+}
+
+fn sides() -> Vec<clotho_core.Handle> { [.{ id: IN, kind: .Target, side: .Left }, .{ id: OUT, kind: .Source, side: .Right }] }
+
+/// A node of 100 by 60 with a target on the left and a source on the right.
+fn Rig.add(mut r: Rig, x: f32, y: f32, move data: Body) -> clotho_core.NodeId fails { clotho_core.BadNode } {
+    let id = r.s.a.editor.add_node(.{ x, y }, .{ w: 100.0, h: 60.0 }, sides(), move data)?
+    r.frame()
+    id
+}
+
+fn Rig.link(mut r: Rig, a: clotho_core.NodeId, b: clotho_core.NodeId) -> clotho_core.EdgeId fails { clotho_core.Rejected } {
+    let id = r.s.a.editor.connect(.{ node: a, handle: OUT }, .{ node: b, handle: IN }, 0u32)?
+    r.frame()
+    id
+}
+
+fn Rig.at(r: Rig, id: clotho_core.NodeId) -> (f32, f32) {
+    let .Some(n) = r.s.a.editor.node(id) else { return (-9999.0, -9999.0) }
+    (n.at.x, n.at.y)
+}
+
+/// Where the node is really drawn, in points of canvas A.
+fn Rig.drawn(r: Rig, id: clotho_core.NodeId) -> Option<ui.Rect> {
+    let .Some(b) = r.w.rect_of(node_key(id)) else { return .None }
+    .Some(ui.Rect { x: b.x - SIDE, ..b })
+}
+
+fn node_key(id: clotho_core.NodeId) -> ui.Id { ui.key("root").child("a").index(id.to_u64()).child("node") }
+
+fn close(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.05 }
+
+fn is_at(r: Option<ui.Rect>, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let .Some(r) = r else { return false }
+    close(r.x, x) && close(r.y, y) && close(r.w, w) && close(r.h, h)
+}
+
+fn selection(r: Rig) -> (u64, u64) { (r.s.a.editor.selected_nodes().len(), r.s.a.editor.selected_edges().len()) }
+
+fn look_at(mut r: Rig, x: f32, y: f32, zoom: f32) {
+    let v = clotho_core.Viewport.new().zoomed(.{ x: 0.0, y: 0.0 }, zoom).panned(x, y)
+    r.s.a.editor.viewport = v
+    r.frame()
+}
+
+// Placement and content
+
+test "a node hangs over the top left corner at every zoom and can be dragged there" {
+    for zoom in [0.3f32, 1.0, 2.5] {
+        let r = Rig.new()
+        let id = r.add(0.0, 0.0, .Plain)?
+        look_at(mut r, -20.0, -10.0, zoom)
+        assert is_at(r.drawn(id), -20.0, -10.0, 100.0 * zoom, 60.0 * zoom)
+        // Near the bottom, clear of the handles.
+        let (x, y) = (-20.0 + 80.0 * zoom, -10.0 + 58.0 * zoom)
+        r.drag(x, y, x + 50.0, y, 0)
+        // Pointers travel in 16ths of a point.
+        assert std.f32.abs(r.at(id).0 * zoom - 50.0) < 0.1
+    }
+}
+
+test "a node outside the area is not drawn" {
+    let r = Rig.new()
+    let left = r.add(-150.0, 0.0, .Plain)?
+    let right = r.add(510.0, 0.0, .Plain)?
+    let there = r.add(490.0, 0.0, .Plain)?
+    assert r.drawn(left) is .None && r.drawn(right) is .None && r.drawn(there) is .Some(_)
+}
+
+test "text is laid out at the real zoom, and catches up after zooming" {
+    let r = Rig.new()
+    let _ = r.add(100.0, 100.0, .Plain)?
+    look_at(mut r, 0.0, 0.0, 2.0)
+    // The sidebar has a text as well.
+    let sizes = [x.size_milli.to_f32() / 64.0 for x in r.sh.core.fb.runs if x.loose == 0.0]
+    let sharp = false
+    for x in sizes { if close(x, 26.0) { sharp = true } }
+    assert sharp
+    // A small step keeps the glyphs until the timer.
+    r.wheel(150.0, 130.0, -20.0)
+    assert r.s.a.editor.viewport.zoom() > 2.1 && close(content_zoom(r.s.a), 2.0)
+    r.w.input_with(mut r.s, .Tick { now_ns: r.w.now_ns + 200000000 }, draw, on)
+    r.frame()
+    assert content_zoom(r.s.a) == r.s.a.editor.viewport.zoom()
+    // However fast the zoom, glyphs are never stretched further than the limit.
+    for _k in 0..30u64 {
+        r.wheel(150.0, 130.0, 13.0)
+        assert in_stretch(content_zoom(r.s.a), r.s.a.editor.viewport.zoom())
+    }
+}
+
+test "fields and buttons in nodes work side by side, and report their node" {
+    let r = Rig.new()
+    let field = r.add(50.0, 50.0, .Field { text: "ab" })?
+    let button = r.add(200.0, 50.0, .Button)?
+    let .Some(b) = r.w.rect_of(node_key(button).child("content").child("go")) else { assert false; return }
+    let (x, y) = (b.x - SIDE + b.w * 0.5, b.y + b.h * 0.5)
+    r.click(x, y, 0)
+    assert r.s.pressed.len() == 1 && r.s.pressed[0] == button
+    // The button is not a place to drag the node by.
+    r.drag(x, y, x + 60.0, y + 60.0, 0)
+    assert r.at(button) == (200.0, 50.0)
+    // Backspace in the field changes the text, and the selected node stays.
+    r.s.a.editor.select_only_node(field)?
+    let .Some(t) = r.w.rect_of(node_key(field).child("content").child("name")) else { assert false; return }
+    r.click(t.x - SIDE + t.w * 0.9, t.y + t.h * 0.5, 0)
+    r.key(BACKSPACE, 0)
+    let .Some(n) = r.s.a.editor.node(field) else { assert false; return }
+    assert n.data is .Field { text } && text.len() == 1
+    // A free spot of the content drags the node.
+    r.drag(100.0, 105.0, 110.0, 125.0, 0)
+    assert r.at(field) == (60.0, 70.0)
+}
+
+test "a canvas leaves the rest of the window alone" {
+    let r = Rig.new()
+    let id = r.add(0.0, 0.0, .Plain)?
+    look_at(mut r, -60.0, 100.0, 1.0)
+    r.event(ui.engine.EV_DOWN, 0, 180 * 16, 120 * 16)
+    r.event(ui.engine.EV_UP, 0, 180 * 16, 120 * 16)
+    assert r.s.side == 1 && selection(r) == (0, 0)
+    // Zooming over the node keeps the spot under the pointer.
+    let at = clotho_core.Point { x: 20.0, y: 130.0 }
+    let before = r.s.a.editor.viewport.to_world(at)
+    r.wheel(at.x, at.y, -100.0)
+    let after = r.s.a.editor.viewport.to_world(at)
+    assert r.s.a.editor.viewport.zoom() > 1.4 && close(before.x, after.x) && close(before.y, after.y)
+    r.drag(20.0, 150.0, 40.0, 150.0, 0)
+    assert r.at(id).0 > 5.0 && r.s.b.editor.viewport == clotho_core.Viewport.new()
+}
+
+test "two canvases do not touch each other" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.s.b.editor.add_node(.{ x: 50.0, y: 50.0 }, .{ w: 100.0, h: 60.0 }, sides(), Body.Plain)?
+    r.frame()
+    r.drag(100.0, 100.0, 130.0, 100.0, 0)
+    let .Some(n) = r.s.b.editor.node(b) else { assert false; return }
+    assert r.at(a).0 == 80.0 && n.at.x == 50.0 && !r.s.b.editor.is_node_selected(b)
+    // The same drag in the other one.
+    r.drag(600.0, 100.0, 640.0, 100.0, 0)
+    let .Some(n) = r.s.b.editor.node(b) else { assert false; return }
+    assert r.at(a).0 == 80.0 && n.at.x == 90.0
+}
+
+test "handles sit where the graph says and edges begin there" {
+    let r = Rig.new()
+    let hs: Vec<clotho_core.Handle> = [
+        .{ id: 1, kind: .Source, side: .Right, along: 0.25 }, .{ id: 2, kind: .Source, side: .Right, along: 0.75 }
+        .{ id: 3, kind: .Source, side: .Bottom }, .{ id: 4, kind: .Target, side: .Top }, .{ id: 5, kind: .Target, side: .Left }
+    ]
+    let a = r.s.a.editor.add_node(.{ x: 100.0, y: 100.0 }, .{ w: 100.0, h: 60.0 }, hs.clone(), Body.Plain)?
+    let b = r.s.a.editor.add_node(.{ x: 150.0, y: 300.0 }, .{ w: 100.0, h: 60.0 }, move hs, Body.Plain)?
+    for zoom in [1.0f32, 1.7] {
+        look_at(mut r, 0.0, 0.0, zoom)
+        let want = [(200.0f32, 115.0f32), (200.0, 145.0), (150.0, 160.0), (150.0, 100.0), (100.0, 130.0)]
+        for i in 0..5u64 {
+            let .Some(d) = r.w.rect_of(node_key(a).child("handle").index(i).child("dot")) else { assert false; return }
+            assert close(d.x - SIDE + d.w * 0.5, want[i].0 * zoom) && close(d.y + d.h * 0.5, want[i].1 * zoom)
+            assert close(d.w, 10.0 * zoom) && close(d.h, 10.0 * zoom)
+        }
+    }
+    look_at(mut r, 0.0, 0.0, 1.0)
+    let id = r.s.a.editor.connect(.{ node: a, handle: 3 }, .{ node: b, handle: 4 }, 0u32)?
+    r.frame()
+    let .Some(e) = r.s.a.editor.edge(id) else { assert false; return }
+    let .Some(k) = edge_curve(r.s.a, e) else { assert false; return }
+    assert k.a == .{ x: 150.0, y: 160.0 } && k.d == .{ x: 200.0, y: 300.0 }
+    // Leaves downward and arrives from above.
+    assert k.b.x == k.a.x && k.b.y > k.a.y && k.c.x == k.d.x && k.c.y < k.d.y
+    assert r.sh.core.fb.strokes.len() > 0
+}
+
+test "all 600 edges are drawn at every zoom" {
+    let r = Rig.new()
+    let ids: Vec<clotho_core.NodeId> = []
+    for i in 0..500u32 { ids.push(r.s.a.editor.add_node(.{ x: (i % 25).to_f32() * 200.0, y: (i / 25).to_f32() * 90.0 }, .{ w: 140.0, h: 44.0 }, sides(), Body.Plain)?) }
+    for i in 0..600u64 {
+        let (a, b) = if i < 499 { (i, i + 1) } else { ((i - 499) * 3, (i - 499) * 3 + 101) }
+        let _ = r.s.a.editor.connect(.{ node: ids[a], handle: OUT }, .{ node: ids[b], handle: IN }, 0u32)?
+    }
+    look_at(mut r, 0.0, 0.0, 0.1)
+    assert r.w.slab.v.decl.canvases.len() == 38 && r.sh.core.fb.strokes.len() >= 600
+    for c in r.w.slab.v.decl.canvases { assert c.dropped == 0 }
+    look_at(mut r, -4000.0, -2000.0, 4.0)
+    for c in r.w.slab.v.decl.canvases { assert c.dropped == 0 }
+}
+
+// Hits and selection
+
+fn hit_at(r: Rig, zoom: f32, x: f32, y: f32) -> Hit { hit(r.s.a, .{ x: 10.0 + x * zoom, y: 10.0 + y * zoom }) }
+
+test "handle, node, edge and empty space are told apart at every zoom" {
+    for zoom in [0.3f32, 1.0, 2.5] {
+        let r = Rig.new()
+        let a = r.add(0.0, 0.0, .Plain)?
+        let b = r.add(200.0, 0.0, .Plain)?
+        let e = r.link(a, b)?
+        look_at(mut r, 10.0, 10.0, zoom)
+        assert hit_at(r, zoom, 100.0, 30.0) == .Handle { port: .{ node: a, handle: OUT }, kind: .Source }
+        assert hit_at(r, zoom, 200.0, 30.0) == .Handle { port: .{ node: b, handle: IN }, kind: .Target }
+        assert hit_at(r, zoom, 50.0, 30.0) == .Node { id: a }
+        assert hit_at(r, zoom, 150.0, 30.0) == .Edge { id: e }
+        // Six view points away still counts, seven do not.
+        assert hit(r.s.a, .{ x: 10.0 + 150.0 * zoom, y: 10.0 + 30.0 * zoom + 5.9 }) == .Edge { id: e }
+        assert hit(r.s.a, .{ x: 10.0 + 150.0 * zoom, y: 10.0 + 30.0 * zoom + 7.0 }) == .Nothing
+    }
+}
+
+test "the upper of two overlapping nodes gets the click, also over a handle of the lower one" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(110.0, 50.0, .Plain)?
+    r.click(130.0, 60.0, 0)
+    assert r.s.a.editor.is_node_selected(b) && !r.s.a.editor.is_node_selected(a)
+    // The source of A is at 150, 80, under B.
+    r.drag(150.0, 80.0, 170.0, 80.0, 0)
+    assert r.at(b).0 == 130.0 && r.s.a.editor.edges().is_empty()
+}
+
+test "clicks select nodes and edges, alone or together" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    let _ = r.link(a, b)?
+    r.click(100.0, 60.0, 0)
+    assert r.s.a.editor.is_node_selected(a) && selection(r) == (1, 0)
+    assert r.w.rect_of(node_key(a).child("ring")) is .Some(_) && r.w.rect_of(node_key(b).child("ring")) is .None
+    r.click(300.0, 60.0, CMD)
+    assert selection(r) == (2, 0)
+    r.click(300.0, 60.0, CMD)
+    assert r.s.a.editor.is_node_selected(a) && selection(r) == (1, 0)
+    r.click(200.0, 85.0, 0)
+    assert selection(r) == (0, 1)
+    r.click(200.0, 300.0, 0)
+    assert selection(r) == (0, 0)
+    assert r.s.changes.len() == 5 && r.s.changes[0] == .Selection
+}
+
+test "a selected edge looks different" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 90.0, .Plain)?
+    let e = r.link(a, b)?
+    let ink = r.sh.core.fb.strokes[0].ink
+    r.s.a.editor.select_only_edge(e)?
+    r.frame()
+    assert std.simd.f16x4.to_array(r.sh.core.fb.strokes[0].ink)[1].to_f32() != std.simd.f16x4.to_array(ink)[1].to_f32()
+}
+
+test "a rectangle selects what it contains and leaves the view in place" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(200.0, 50.0, .Plain)?
+    let c = r.add(350.0, 50.0, .Plain)?
+    let _ = r.link(a, b)?
+    let _ = r.link(b, c)?
+    r.down(320.0, 200.0, SHIFT)
+    r.to(20.0, 20.0)
+    assert is_at_box(r, 20.0, 20.0, 300.0, 180.0)
+    r.up(20.0, 20.0)
+    assert selection(r) == (2, 1) && !r.s.a.editor.is_node_selected(c)
+    assert r.s.a.editor.viewport == clotho_core.Viewport.new() && !r.s.a.busy()
+}
+
+fn is_at_box(r: Rig, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let .Some(b) = r.w.rect_of(ui.key("root").child("a").child("area").child("box")) else { return false }
+    is_at(.Some(ui.Rect { x: b.x - SIDE, ..b }), x, y, w, h)
+}
+
+// Changing the graph
+
+test "selected nodes move together, as one step" {
+    let r = Rig.new()
+    let ids = [r.add(50.0, 50.0, .Plain)?, r.add(250.0, 50.0, .Plain)?, r.add(50.0, 250.0, .Plain)?]
+    let still = r.add(250.0, 250.0, .Plain)?
+    for id in ids { r.s.a.editor.select_node(id)? }
+    r.down(100.0, 60.0, 0)
+    r.to(120.0, 75.0)
+    r.to(140.0, 90.0)
+    // They follow while dragging, but the graph waits.
+    assert is_at(r.drawn(ids[2]), 90.0, 280.0, 100.0, 60.0) && r.at(ids[2]) == (50.0, 250.0)
+    assert r.s.changes.is_empty()
+    r.up(140.0, 90.0)
+    assert r.at(ids[0]) == (90.0, 80.0) && r.at(ids[1]) == (290.0, 80.0) && r.at(ids[2]) == (90.0, 280.0)
+    assert r.at(still) == (250.0, 250.0) && r.s.changes.len() == 1 && r.s.changes[0] == .Graph
+    assert r.s.a.editor.undo()
+    assert r.at(ids[0]) == (50.0, 50.0) && r.at(ids[1]) == (250.0, 50.0) && r.at(ids[2]) == (50.0, 250.0)
+}
+
+test "dragging another node selects and moves only that one" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    r.s.a.editor.select_only_node(a)?
+    r.drag(300.0, 60.0, 320.0, 60.0, 0)
+    assert r.s.a.editor.is_node_selected(b) && selection(r) == (1, 0)
+    assert r.at(a) == (50.0, 50.0) && r.at(b) == (270.0, 50.0)
+}
+
+test "three points of jitter are a click, more is a drag" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    r.drag(100.0, 60.0, 103.0, 60.0, 0)
+    assert r.at(a) == (50.0, 50.0) && selection(r) == (1, 0)
+    r.drag(100.0, 60.0, 104.0, 60.0, 0)
+    assert r.at(a) == (54.0, 50.0)
+}
+
+test "dragging empty space pans" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    r.s.a.editor.select_only_node(a)?
+    r.drag(300.0, 300.0, 340.0, 280.0, 0)
+    assert is_at(r.drawn(a), 90.0, 30.0, 100.0, 60.0) && selection(r) == (1, 0)
+    for c in r.s.changes { assert c == .View }
+}
+
+test "connections can be drawn in both directions, and forgive a near miss" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    r.drag(150.0, 80.0, 250.0, 80.0, 0)
+    let e = r.s.a.editor.edges()
+    assert e.len() == 1 && e[0].from == .{ node: a, handle: OUT } && e[0].to == .{ node: b, handle: IN }
+    // The data comes from the program's rule.
+    assert e[0].data == OUT * 100 && r.s.changes.len() == 1
+    assert r.s.a.editor.undo()
+    r.drag(250.0, 80.0, 150.0, 80.0, 0)
+    let e = r.s.a.editor.edges()
+    assert e.len() == 1 && e[0].from == .{ node: a, handle: OUT } && e[0].to == .{ node: b, handle: IN }
+    assert r.s.a.editor.undo()
+    r.drag(150.0, 80.0, 241.0, 92.0, 0)
+    assert r.s.a.editor.edges().len() == 1 && r.s.a.editor.undo()
+    r.drag(150.0, 80.0, 225.0, 80.0, 0)
+    assert r.s.a.editor.edges().is_empty() && r.at(a) == (50.0, 50.0)
+}
+
+test "the program decides, and the preview shows it before letting go" {
+    let r = Rig.new()
+    let _ = r.add(50.0, 50.0, .Plain)?
+    let _ = r.add(250.0, 50.0, .Plain)?
+    let closed = r.add(250.0, 250.0, .Plain)?
+    r.s.closed = .Some(closed)
+    r.down(150.0, 80.0, 0)
+    r.to(250.0, 80.0)
+    assert r.s.a.gesture is .Connect { allowed: true, .. }
+    let good = r.sh.core.fb.strokes[0].meta
+    r.to(250.0, 280.0)
+    assert r.s.a.gesture is .Connect { allowed: false, to: .Some(_), .. }
+    let bad = r.sh.core.fb.strokes[0].meta
+    let differs = false
+    for i in 0..4u64 { if std.simd.u32x4.to_array(good)[i] != std.simd.u32x4.to_array(bad)[i] { differs = true } }
+    assert differs
+    r.up(250.0, 280.0)
+    assert r.s.a.editor.edges().is_empty() && r.s.changes.is_empty()
+}
+
+test "escape and the system cancel a drag for good" {
+    for by_key in [true, false] {
+        let r = Rig.new()
+        let a = r.add(50.0, 50.0, .Plain)?
+        let b = r.add(250.0, 50.0, .Plain)?
+        r.s.a.editor.select_only_node(a)?
+        r.s.a.editor.set_undo_limit(0)
+        r.s.a.editor.set_undo_limit(200)
+        r.down(300.0, 60.0, 0)
+        r.to(340.0, 60.0)
+        assert is_at(r.drawn(b), 290.0, 50.0, 100.0, 60.0)
+        if by_key { r.key(ESCAPE, 0) } else { r.event(ui.engine.EV_BLUR, 0, 0, 0) }
+        r.to(380.0, 90.0)
+        assert is_at(r.drawn(b), 250.0, 50.0, 100.0, 60.0)
+        r.up(380.0, 90.0)
+        assert r.at(b) == (250.0, 50.0) && !r.s.a.editor.can_undo()
+        assert r.s.a.editor.is_node_selected(a) && selection(r) == (1, 0)
+    }
+}
+
+test "escape cancels a connection and a rectangle" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let _ = r.add(250.0, 50.0, .Plain)?
+    r.s.a.editor.select_only_node(a)?
+    r.down(150.0, 80.0, 0)
+    r.to(250.0, 80.0)
+    r.key(ESCAPE, 0)
+    r.up(250.0, 80.0)
+    assert r.s.a.editor.edges().is_empty()
+    r.down(400.0, 400.0, SHIFT)
+    r.to(10.0, 10.0)
+    r.key(ESCAPE, 0)
+    r.up(10.0, 10.0)
+    assert selection(r) == (1, 0) && r.s.a.editor.is_node_selected(a)
+}
+
+test "a gesture ends when the program removes what it is about" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    r.s.a.editor.select_all()
+    r.down(100.0, 60.0, 0)
+    r.to(140.0, 60.0)
+    r.s.a.editor.remove_node(b)?
+    r.to(160.0, 60.0)
+    assert !r.s.a.busy()
+    r.up(160.0, 60.0)
+    // The program's change stays, the drag leaves no trace.
+    assert r.at(a) == (50.0, 50.0) && r.s.a.editor.nodes().len() == 1
+    assert r.s.a.editor.undo() && r.s.a.editor.nodes().len() == 2
+    r.down(150.0, 80.0, 0)
+    r.to(200.0, 80.0)
+    r.s.a.editor.remove_node(a)?
+    r.to(250.0, 80.0)
+    assert !r.s.a.busy()
+    r.up(250.0, 80.0)
+    assert r.s.a.editor.edges().is_empty()
+}
+
+test "keys delete, undo, redo and select all" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    let _ = r.link(a, b)?
+    r.click(100.0, 60.0, 0)
+    r.key(BACKSPACE, 0)
+    assert r.s.a.editor.nodes().len() == 1 && r.s.a.editor.edges().is_empty()
+    r.key(KEY_Z, CMD)
+    assert r.s.a.editor.nodes().len() == 2 && r.s.a.editor.edges().len() == 1
+    r.key(KEY_Z, CMD | SHIFT)
+    assert r.s.a.editor.nodes().len() == 1
+    r.key(KEY_Z, CMD)
+    r.key(KEY_A, CMD)
+    assert selection(r) == (2, 1)
+    r.key(DELETE, 0)
+    assert r.s.a.editor.nodes().is_empty()
+    assert r.s.changes[r.s.changes.len() - 1] == .Graph
+}
+
+test "view only: look and select, but change nothing" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, 50.0, .Plain)?
+    r.s.a.view_only = true
+    r.click(100.0, 60.0, 0)
+    assert selection(r) == (1, 0)
+    r.key(BACKSPACE, 0)
+    r.key(KEY_Z, CMD)
+    r.drag(150.0, 80.0, 250.0, 80.0, 0)
+    r.drag(300.0, 200.0, 200.0, 200.0, 0)
+    r.wheel(100.0, 60.0, -50.0)
+    assert r.s.a.editor.nodes().len() == 2 && r.s.a.editor.edges().is_empty()
+    assert r.at(a) == (50.0, 50.0) && r.at(b) == (250.0, 50.0)
+    assert r.s.a.editor.viewport.zoom() > 1.2
+    for c in r.s.changes { assert c != .Graph }
+}
+
+test "zooming in the middle of a drag keeps the node under the pointer" {
+    let r = Rig.new()
+    let a = r.add(50.0, 50.0, .Plain)?
+    r.down(100.0, 100.0, 0)
+    r.to(200.0, 200.0)
+    r.wheel(200.0, 200.0, -100.0)
+    r.to(210.0, 210.0)
+    let .Some(d) = r.drawn(a) else { assert false; return }
+    let zoom = r.s.a.editor.viewport.zoom()
+    assert zoom > 1.4 && close((210.0 - d.x) / zoom, 50.0) && close((210.0 - d.y) / zoom, 50.0)
+    r.up(210.0, 210.0)
+    assert is_at(r.drawn(a), d.x, d.y, d.w, d.h)
+}

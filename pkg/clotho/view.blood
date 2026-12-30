@@ -1,0 +1,168 @@
+/// Draws a [[Flow]] with `ui` and turns its input into [[Msg]]s.
+namespace clotho
+
+/// A cubic edge takes at most 16 strokes, and a drawing surface of `ui` holds 256.
+priv const EDGES_PER_SHEET: u64 = 16
+
+/// What the content of a node needs to know about how it is shown.
+@derive(Copy, Eq, Show)
+pub struct Look {
+    pub selected: bool
+    /// How many view points a world unit takes. For decisions such as leaving out text that is too
+    /// small to read. For sizes, use [[Look.px]].
+    pub zoom: f32
+    priv q: f32
+}
+
+/// Turns a size at zoom 1 into the size to hand to `ui`. Use it for every size inside a node.
+pub fn Look.px(l: Look, size: f32) -> f32 { size * l.q }
+
+/// A node canvas of size `area`. Call [[node]] in `body` for each node that you want to show, in the
+/// order of the graph. `wrap` turns a message of the canvas into yours, for [[Flow.update]].
+@inline
+pub fn canvas<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: clotho_core.Size, wrap: |Msg| -> M, body: |mut ui.View<M>| -> ()) {
+    let back = v.style(ui.Style { bg: .Some(f.colors.background), clip_children: true })
+    let root = v.open_stack(key, ui.Box { style: back, w: .Fixed(area.w), h: .Fixed(area.h) })
+    edges(f, mut v, area)
+    body(mut v)
+    overlay(f, mut v, area)
+    v.end(move root)
+    v.on_input_masked(wanted(f)) { move ev =>
+        match read(f, ev) { .Some(m) => .Send(wrap(m)), .None => .Pass }
+    }
+}
+
+/// One node of the canvas, with whatever `body` draws in a box of the node's size. Draws nothing if the
+/// node is outside of `area`, the size given to [[canvas]].
+@inline
+pub fn node<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
+    let r = f.node_rect(n)
+    if r.x + r.w <= 0.0 || r.y + r.h <= 0.0 || r.x >= area.w || r.y >= area.h { return }
+    let zoom = f.editor.viewport.zoom()
+    let q = content_zoom(f)
+    let slot = v.open_row_ix(n.id.to_u64(), hung(r.x + r.w, r.y + r.h))
+    defer v.end(move slot)
+    // The frame ends in the corner that the slot hangs it from, so it is scaled around that corner.
+    let scaled = v.style(ui.Style { scale: zoom / q, anchor_x: 1.0, anchor_y: 1.0 })
+    let frame = v.open_stack("node", ui.Box { style: scaled, w: .Fixed(n.size.w * q), h: .Fixed(n.size.h * q) })
+    defer v.end(move frame)
+    let selected = f.editor.is_node_selected(n.id)
+    let content = v.open_col("content", ui.Box { w: .Fixed(n.size.w * q), h: .Fixed(n.size.h * q) })
+    body(mut v, n, move Look { selected, zoom, q })
+    v.end(move content)
+    trim(f, mut v, n, q, selected)
+}
+
+/// A box that ends at `right` and `bottom` and pushes what is in it into that corner, where it may
+/// stick out to the left and top. `ui` has no other way to place something at a negative x or y.
+priv fn hung(right: f32, bottom: f32) -> ui.Box {
+    ui.Box { w: .Fixed(right), h: .Fixed(bottom), justify: .End, align: .End }
+}
+
+/// The selection outline and the handles, on top of the content.
+priv fn trim<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, n: clotho_core.Node<N>, q: f32, selected: bool) {
+    if selected {
+        let line = std.f32.max(2.0 * q, 1.5)
+        let ring = v.style(ui.Style { border: .Some(f.colors.selected), border_w: line, radius: f.corner * q })
+        v.rect("ring", ui.Box { style: ring, w: .Fixed(n.size.w * q), h: .Fixed(n.size.h * q) })
+    }
+    let half = HANDLE_R * q
+    let dot = v.style(ui.Style { bg: .Some(f.colors.handle), border: .Some(f.colors.background), border_w: 1.5 * q, radius: half })
+    let box = clotho_core.Rect { x: 0.0, y: 0.0, w: n.size.w * q, h: n.size.h * q }
+    for i in 0..n.handles.len() {
+        let p = handle_at(box, n.handles[i])
+        v.row_at("handle", i, hung(p.x + half, p.y + half)) { mut v =>
+            v.rect("dot", ui.Box { style: dot, w: .Fixed(half * 2.0), h: .Fixed(half * 2.0) })
+        }
+    }
+}
+
+priv fn pt(p: clotho_core.Point) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x, p.y) }
+
+priv fn stroke(ink: ui.Color, width: f32) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width, ..ui.canvas.StrokeStyle.plain(ink) }
+}
+
+priv struct Line { k: Curve, selected: bool }
+
+/// All visible edges, below the nodes. Selected ones come last, on top of the others.
+priv fn edges<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size) {
+    let seen = clotho_core.Rect { x: 0.0, y: 0.0, w: area.w, h: area.h }
+    let lines: Vec<Line> = []
+    let on_top: Vec<Line> = []
+    for e in f.editor.edges() {
+        let .Some(k) = edge_curve(f, e) else { continue }
+        if !hull(k).touches(seen) { continue }
+        if f.editor.is_edge_selected(e.id) { on_top.push(Line { k, selected: true }) } else { lines.push(Line { k, selected: false }) }
+    }
+    for l in move on_top { lines.push(move l) }
+    let width = std.f32.max(1.0, 2.0 * f.editor.viewport.zoom())
+    let plain = stroke(f.colors.edge, width)
+    let marked = stroke(f.colors.selected, width + 1.0)
+    let n = lines.len()
+    for i in 0..(n + EDGES_PER_SHEET - 1) / EDGES_PER_SHEET {
+        let first = i * EDGES_PER_SHEET
+        let last = std.num.min(first + EDGES_PER_SHEET, n)
+        v.stack_at("edges", i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.canvas_static("sheet", ui.Size { w: area.w, h: area.h }) { mut c =>
+                for j in first..last {
+                    let k = lines[j].k
+                    c.cubic_bezier(pt(k.a), pt(k.b), pt(k.c), pt(k.d), if lines[j].selected { marked } else { plain })
+                }
+            }
+        }
+    }
+}
+
+/// The connection or the selection rectangle in progress, above the nodes.
+priv fn overlay<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size) {
+    if f.gesture is .Connect { from, at, to, allowed, .. } {
+        let .Some((start, side)) = port_at(f, from) else { return }
+        let end = (at, opposite(side))
+        if to is .Some(port) { if port_at(f, port) is .Some(p) { end = p } }
+        let zoom = f.editor.viewport.zoom()
+        let k = curve(start, side, end.0, end.1, zoom)
+        let width = std.f32.max(1.5, 2.0 * zoom)
+        // The shape differs as well, not only the color: solid if letting go creates an edge.
+        let st = if allowed { stroke(f.colors.selected, width + 1.0) }
+            else { ui.canvas.StrokeStyle { dash_period: 10.0, dash_duty: 0.5, caps: ui.CAP_DASH, ..stroke(f.colors.edge, width) } }
+        v.canvas_static("preview", ui.Size { w: area.w, h: area.h }) { mut c => c.cubic_bezier(pt(k.a), pt(k.b), pt(k.c), pt(k.d), st) }
+    }
+    if f.gesture is .Area { anchor, at } {
+        let r = clotho_core.Rect.from_corners(f.editor.viewport.to_view(anchor), at)
+        let ink = f.colors.selected
+        let look = v.style(ui.Style { bg: .Some(ink.with_alpha(0.12)), border: .Some(ink), border_w: 1.0 })
+        v.row("area", hung(r.x + r.w, r.y + r.h)) { mut v => v.rect("box", ui.Box { style: look, w: .Fixed(r.w), h: .Fixed(r.h) }) }
+    }
+}
+
+/// Without a gesture, movements mean nothing, and asking for them would cost a pass over the canvas each.
+priv fn wanted<N, E>(f: Flow<N, E>) -> ui.InputMask {
+    let m = ui.InputMask.of(.Down).with(.Wheel).with(.Key)
+    if f.busy() { m.with(.Move).with(.Up).with(.Cancel) } else { m }
+}
+
+/// What an input means for the canvas, or `None` if it is not for the canvas.
+priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent) -> Option<Msg> {
+    let at = clotho_core.Point { x: ev.x, y: ev.y }
+    // `ui` reports Ctrl as `cmd` outside of macOS.
+    let cmd = ev.mods.cmd
+    match ev.kind {
+        .Down { button, .. } => if button == .Left { .Some(.Down { at, add: cmd, area: ev.mods.shift }) } else { .None }
+        .Move => .Some(.Move { at })
+        .Up { button } => if button == .Left { .Some(.Up { at }) } else { .None }
+        .Cancel => .Some(.Cancel)
+        .Wheel { dy, .. } => .Some(.Wheel { at, dy })
+        .Key { key, .. } => match key {
+            .Escape => if f.busy() { .Some(.Cancel) } else { .None }
+            .Backspace | .Delete => .Some(.Delete)
+            .Char { ch } if cmd => match ch {
+                'a' | 'A' => .Some(.SelectAll)
+                'z' | 'Z' => .Some(if ev.mods.shift || ch == 'Z' { .Redo } else { .Undo })
+                _ => .None
+            }
+            _ => .None
+        }
+        _ => .None
+    }
+}
