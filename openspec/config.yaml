@@ -1,28 +1,27 @@
 schema: spec-driven
 
 context: |
-  Language: German
-  All artifacts must be written in German.
-  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  Language: English
+  All artifacts, documentation, code comments, commit messages and pull requests are written in English.
 
-  Projekt: Clotho ist eine Open-Source-Bibliothek für knotenbasierte Oberflächen in der
-  Programmiersprache Blood (https://github.com/anomalyco/blood).
-  Vorbild sind die Konzepte von React Flow (Nodes, Edges, Handles, Viewport). Die API wird
-  passend zu Blood gestaltet und nicht 1:1 kopiert.
-  Zielplattformen zuerst: Desktop und Web. Mobil und Terminal kommen später.
-  Clotho baut auf Bloods Paketen `ui` (Desktop) und `ui.web` (Browser) auf.
-  Blood ist "early pre-alpha" ohne Kompatibilität vor 1.0. Die Compiler-Version ist
-  deshalb festgeschrieben, Upgrades sind eigene Changes.
-  Das Blood-Team nimmt keine Pull Requests von außen an. Fehlt etwas in `ui`, wird es in
-  Clotho umgangen oder als Issue gemeldet, nicht per Fork gepatcht.
+  Project: Clotho is an open source library for node-based interfaces in the programming language
+  Blood (https://github.com/anomalyco/blood).
+  It takes the concepts of React Flow (nodes, edges, handles, viewport). The API is designed for
+  Blood and is not a one-to-one copy.
+  First target platforms: desktop and web. Mobile and terminal come later.
+  Clotho builds on Blood's packages `ui` (desktop) and `ui.web` (browser).
+  Blood is "early pre-alpha" with no compatibility promise before 1.0. The compiler version is
+  therefore pinned, and upgrades are changes of their own.
+  The Blood team takes no outside pull requests. If something is missing in `ui`, Clotho works
+  around it or reports it as an issue, and does not patch a fork.
 
 skillsScope: project
 
 rules:
   proposal:
-    - Immer nennen, was ausdrücklich nicht dazugehört.
+    - Always name what is explicitly out of scope.
   design:
-    - Aussagen über Blood mit einem Link auf die Quelldatei der festgeschriebenen Version belegen.
-    - Trennen, was geprüft wurde und was nur aus dem Quellcode gelesen ist.
+    - Back statements about Blood with a link to the source file of the pinned version.
+    - Separate what was tested from what was only read in the source code.
   tasks:
-    - Jede Aufgabe nennt den Befehl oder die Beobachtung, an der man erkennt, dass sie fertig ist.
+    - Every task names the command or observation that shows it is done.

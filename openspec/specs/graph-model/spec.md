@@ -2,90 +2,90 @@
 
 ## Purpose
 
-Hält einen Graphen aus Knoten, Anschlüssen und Kanten samt den Daten der Anwendung und sorgt dafür, dass er nach jeder Änderung gültig bleibt.
+Holds a graph of nodes, handles and edges together with the application's data, and makes sure that it is valid after every change.
 
 ## Requirements
 
-### Requirement: Knoten mit eigenen Daten
-Der Kern SHALL Knoten mit Position, Größe, Anschlüssen und Daten eines von der Anwendung gewählten Typs aufnehmen und unverändert wieder ausgeben.
+### Requirement: Nodes with their own data
+The core SHALL accept nodes with a position, a size, handles and data of a type chosen by the application, and return them unchanged.
 
-#### Scenario: Knoten hinzufügen und lesen
-- **WHEN** eine Anwendung einen Knoten mit eigenen Daten hinzufügt und ihn über seine Kennung liest
-- **THEN** erhält sie dieselbe Position, Größe, Anschlüsse und Daten zurück
+#### Scenario: Add and read a node
+- **WHEN** an application adds a node with its own data and reads it by its id
+- **THEN** it gets back the same position, size, handles and data
 
-#### Scenario: Ungültige Maße
-- **WHEN** eine Position oder Größe keine endliche Zahl ist oder eine Größe negativ ist
-- **THEN** meldet der Kern einen Fehler und der Graph bleibt unverändert
+#### Scenario: Invalid measurements
+- **WHEN** a position or size is not a finite number, or a size is negative
+- **THEN** the core reports a failure and the graph stays unchanged
 
-### Requirement: Dauerhafte Kennungen
-Der Kern SHALL jedem Knoten und jeder Kante eine Kennung geben, die sich nie ändert und in demselben Graphen nie für ein anderes Element wiederverwendet wird.
+### Requirement: Permanent ids
+The core SHALL give every node and every edge an id that never changes and is never reused for another element in the same graph.
 
-#### Scenario: Anderer Knoten wird gelöscht
-- **WHEN** ein Knoten gelöscht wird
-- **THEN** führen die Kennungen aller übrigen Knoten weiter zu denselben Knoten
+#### Scenario: Another node is removed
+- **WHEN** a node is removed
+- **THEN** the ids of all remaining nodes still lead to the same nodes
 
-#### Scenario: Veraltete Kennung
-- **WHEN** eine Anwendung die Kennung eines gelöschten Knotens verwendet, nachdem neue Knoten hinzugekommen sind
-- **THEN** meldet der Kern, dass es den Knoten nicht gibt, und ändert keinen anderen Knoten
+#### Scenario: Outdated id
+- **WHEN** an application uses the id of a removed node after new nodes were added
+- **THEN** the core reports that the node does not exist and changes no other node
 
-### Requirement: Feste Reihenfolge
-Der Kern SHALL Knoten und Kanten in der Reihenfolge ausgeben, in der sie hinzugefügt wurden.
+### Requirement: Fixed order
+The core SHALL return nodes and edges in the order in which they were added.
 
-#### Scenario: Löschen aus der Mitte
-- **WHEN** von den Knoten A, B und C der Knoten B gelöscht wird
-- **THEN** gibt der Kern A vor C aus
+#### Scenario: Remove from the middle
+- **WHEN** node B of the nodes A, B and C is removed
+- **THEN** the core returns A before C
 
-### Requirement: Verbindung zwischen Anschlüssen
-Der Kern SHALL eine Kante nur von einem vorhandenen Ausgang zu einem vorhandenen Eingang anlegen und eine abgelehnte Verbindung mit dem Grund melden, ohne den Graphen zu ändern.
+### Requirement: Connections between handles
+The core SHALL create an edge only from an existing source to an existing target, and report a refused connection with its reason without changing the graph.
 
-#### Scenario: Gültige Verbindung
-- **WHEN** eine Anwendung einen Ausgang von A mit einem Eingang von B verbindet
-- **THEN** entsteht genau eine Kante zwischen diesen beiden Anschlüssen
+#### Scenario: Valid connection
+- **WHEN** an application connects a source of A to a target of B
+- **THEN** exactly one edge between these two handles is created
 
-#### Scenario: Falsche Richtung
-- **WHEN** eine Anwendung zwei Ausgänge verbindet
-- **THEN** wird die Verbindung mit dem Grund „falsche Richtung“ abgelehnt
+#### Scenario: Wrong direction
+- **WHEN** an application connects two sources
+- **THEN** the connection is refused with the reason "wrong direction"
 
-#### Scenario: Verbindung gibt es schon
-- **WHEN** eine Kante zwischen denselben beiden Anschlüssen besteht
-- **THEN** wird die Verbindung mit dem Grund „schon vorhanden“ abgelehnt
+#### Scenario: The connection exists already
+- **WHEN** there is an edge between the same two handles
+- **THEN** the connection is refused with the reason "exists already"
 
-#### Scenario: Zweiter Anschluss desselben Knotens
-- **WHEN** A und B verbunden sind und die Anwendung einen anderen Ausgang von A mit demselben Eingang von B verbindet
-- **THEN** entsteht eine zweite Kante
+#### Scenario: Second handle of the same node
+- **WHEN** A and B are connected and the application connects another source of A to the same target of B
+- **THEN** a second edge is created
 
-### Requirement: Knoten nicht mit sich selbst verbinden
-Der Kern SHALL eine Verbindung eines Knotens mit sich selbst ablehnen, solange die Anwendung sie nicht ausdrücklich erlaubt.
+### Requirement: No connection from a node to itself
+The core SHALL refuse to connect a node to itself unless the application explicitly allows it.
 
-#### Scenario: Voreinstellung
-- **WHEN** eine Anwendung ohne weitere Einstellung den Ausgang eines Knotens mit seinem eigenen Eingang verbindet
-- **THEN** wird die Verbindung mit dem Grund „gleicher Knoten“ abgelehnt
+#### Scenario: Default
+- **WHEN** an application without further settings connects the source of a node to its own target
+- **THEN** the connection is refused with the reason "same node"
 
-### Requirement: Eigene Verbindungsregeln
-Der Kern SHALL der Anwendung erlauben, eine sonst gültige Verbindung anhand der beiden Knoten und Anschlüsse abzulehnen.
+### Requirement: Custom connection rules
+The core SHALL let the application refuse an otherwise valid connection based on the two nodes and handles.
 
-#### Scenario: Datentypen passen nicht
-- **WHEN** die Regel der Anwendung eine Verbindung zwischen Zahl und Text ablehnt
-- **THEN** entsteht keine Kante und der Grund lautet „von der Anwendung abgelehnt“
+#### Scenario: Data types do not match
+- **WHEN** the application's rule refuses a connection between a number and a text
+- **THEN** no edge is created and the reason is "refused by the application"
 
-#### Scenario: Vorabprüfung
-- **WHEN** eine Oberfläche während des Ziehens fragt, ob eine Verbindung erlaubt wäre
-- **THEN** erhält sie dieselbe Antwort wie beim Anlegen und der Graph bleibt unverändert
+#### Scenario: Check ahead
+- **WHEN** an interface asks during a drag whether a connection would be allowed
+- **THEN** it gets the same answer as when connecting, and the graph stays unchanged
 
-### Requirement: Keine hängenden Kanten
-Der Kern SHALL mit einem Knoten oder Anschluss auch alle Kanten entfernen, die daran hängen.
+### Requirement: No dangling edges
+The core SHALL remove all edges attached to a node or handle together with it.
 
-#### Scenario: Verbundener Knoten wird gelöscht
-- **WHEN** ein Knoten mit drei Kanten gelöscht wird
-- **THEN** sind der Knoten und genau diese drei Kanten entfernt
+#### Scenario: A connected node is removed
+- **WHEN** a node with three edges is removed
+- **THEN** the node and exactly these three edges are gone
 
-#### Scenario: Anschluss fällt weg
-- **WHEN** die Anwendung die Anschlüsse eines Knotens ändert und ein verbundener Anschluss nicht mehr dabei ist
-- **THEN** sind die Kanten dieses Anschlusses entfernt und die übrigen Kanten des Knotens bleiben
+#### Scenario: A handle disappears
+- **WHEN** the application changes a node's handles and a connected handle is no longer among them
+- **THEN** the edges of that handle are removed and the node's other edges stay
 
-### Requirement: Große Graphen
-Der Kern SHALL in einem Graphen mit 10.000 Knoten und 12.000 Kanten auf dem Referenzgerät das Verschieben, Löschen oder Verbinden eines einzelnen Knotens in höchstens 4 Millisekunden abschließen.
+### Requirement: Large graphs
+The core SHALL finish moving, removing or connecting a single node in a graph with 10,000 nodes and 12,000 edges within 4 milliseconds on the reference device.
 
-#### Scenario: Einzelner Knoten
-- **WHEN** ein Knoten in der Mitte dieses Graphen gelöscht wird
-- **THEN** ist die Änderung nach höchstens 4 Millisekunden abgeschlossen
+#### Scenario: Single node
+- **WHEN** a node in the middle of this graph is removed
+- **THEN** the change is finished after at most 4 milliseconds

@@ -2,64 +2,64 @@
 
 ## Purpose
 
-Lässt Änderungen am Graphen rückgängig machen und wiederholen, in Schritten, die dem entsprechen, was ein Benutzer als eine Handlung versteht.
+Lets changes to the graph be undone and redone, in steps that match what a user understands as one action.
 
 ## Requirements
 
-### Requirement: Änderungen rückgängig machen
-Der Kern SHALL jede Änderung an Knoten, Anschlüssen, Kanten und den Daten der Anwendung rückgängig machen, sodass der Graph danach dem Zustand davor gleicht, einschließlich Kennungen und Reihenfolge.
+### Requirement: Undo changes
+The core SHALL undo every change to nodes, handles, edges and the application's data so that the graph equals its earlier state, including ids and order.
 
-#### Scenario: Gelöschter Knoten kommt zurück
-- **WHEN** ein verbundener Knoten gelöscht und das Löschen rückgängig gemacht wird
-- **THEN** sind Knoten, Daten und Kanten mit denselben Kennungen an derselben Stelle der Reihenfolge wieder da
+#### Scenario: A removed node comes back
+- **WHEN** a connected node is removed and the removal is undone
+- **THEN** the node, its data and its edges are back with the same ids and at the same place in the order
 
-#### Scenario: Nichts mehr rückgängig zu machen
-- **WHEN** es keinen Schritt gibt und die Anwendung Rückgängig aufruft
-- **THEN** bleibt der Graph unverändert und der Kern meldet, dass nichts geschehen ist
+#### Scenario: Nothing left to undo
+- **WHEN** there is no step and the application calls undo
+- **THEN** the graph stays unchanged and the core reports that nothing happened
 
-### Requirement: Änderungen wiederholen
-Der Kern SHALL rückgängig gemachte Schritte wiederholen, bis eine neue Änderung erfolgt.
+### Requirement: Redo changes
+The core SHALL redo undone steps until a new change is made.
 
-#### Scenario: Hin und zurück
-- **WHEN** fünf Schritte rückgängig gemacht und fünfmal wiederholt werden
-- **THEN** gleicht der Graph dem Zustand vor dem ersten Rückgängig
+#### Scenario: Back and forth
+- **WHEN** five steps are undone and then redone five times
+- **THEN** the graph equals its state before the first undo
 
-#### Scenario: Neue Änderung nach Rückgängig
-- **WHEN** ein Schritt rückgängig gemacht wird und danach eine neue Änderung erfolgt
-- **THEN** lässt sich der alte Schritt nicht mehr wiederholen
+#### Scenario: New change after undo
+- **WHEN** a step is undone and a new change follows
+- **THEN** the old step can no longer be redone
 
-### Requirement: Zusammengehörige Änderungen
-Der Kern SHALL der Anwendung erlauben, mehrere Änderungen zu einem Schritt zusammenzufassen.
+### Requirement: Changes that belong together
+The core SHALL let the application group several changes into one step.
 
-#### Scenario: Knoten ziehen
-- **WHEN** drei Knoten während eines Ziehvorgangs in 200 Zwischenschritten bewegt werden
-- **THEN** bringt ein einziges Rückgängig alle drei an ihren Ausgangspunkt zurück
+#### Scenario: Drag nodes
+- **WHEN** three nodes are moved in 200 intermediate steps during a drag
+- **THEN** a single undo brings all three back to where they started
 
-#### Scenario: Ergebnis gleicht dem Anfang
-- **WHEN** ein Knoten gezogen und am Ausgangspunkt losgelassen wird
-- **THEN** entsteht kein Schritt
+#### Scenario: The result equals the start
+- **WHEN** a node is dragged and dropped where it started
+- **THEN** no step is recorded
 
-### Requirement: Laufenden Schritt abbrechen
-Der Kern SHALL eine begonnene Zusammenfassung auf Wunsch verwerfen und den Graphen auf den Stand vor ihrem Beginn zurücksetzen.
+### Requirement: Cancel an open step
+The core SHALL discard an open group on request and return the graph to its state before the group began.
 
-#### Scenario: Ziehen abbrechen
-- **WHEN** der Benutzer einen Ziehvorgang abbricht
-- **THEN** stehen alle Knoten wieder am Ausgangspunkt, und Rückgängig wie Wiederholen bieten dieselben Schritte wie vor dem Ziehen
+#### Scenario: Cancel a drag
+- **WHEN** the user cancels a drag
+- **THEN** all nodes are back where they started, and undo and redo offer the same steps as before the drag
 
-#### Scenario: Rückgängig während des Ziehens
-- **WHEN** die Anwendung während einer offenen Zusammenfassung Rückgängig aufruft
-- **THEN** ändert sich nichts und der Kern meldet, dass nichts geschehen ist
+#### Scenario: Undo during a drag
+- **WHEN** the application calls undo while a group is open
+- **THEN** nothing changes and the core reports that nothing happened
 
-### Requirement: Begrenzter Verlauf
-Der Kern SHALL höchstens eine einstellbare Anzahl von Schritten aufbewahren, voreingestellt 200, und bei mehr Schritten die ältesten verwerfen.
+### Requirement: Limited history
+The core SHALL keep at most an adjustable number of steps, 200 by default, and drop the oldest when there are more.
 
-#### Scenario: Grenze überschritten
-- **WHEN** bei der Voreinstellung 201 Schritte erfolgt sind
-- **THEN** lassen sich die letzten 200 rückgängig machen und der erste nicht mehr
+#### Scenario: Limit exceeded
+- **WHEN** 201 steps were made with the default limit
+- **THEN** the last 200 can be undone and the first cannot
 
-### Requirement: Ansicht und Auswahl gehören nicht zum Verlauf
-Der Kern SHALL Änderungen an Ansicht und Auswahl nicht als Schritte aufzeichnen.
+### Requirement: Viewport and selection are not part of the history
+The core SHALL not record changes to the viewport and the selection as steps.
 
-#### Scenario: Zoomen nach einer Änderung
-- **WHEN** ein Knoten verschoben, dann gezoomt und danach Rückgängig aufgerufen wird
-- **THEN** steht der Knoten wieder am Ausgangspunkt und die Zoomstufe bleibt
+#### Scenario: Zoom after a change
+- **WHEN** a node is moved, the view is zoomed and undo is called
+- **THEN** the node is back where it started and the zoom level stays

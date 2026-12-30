@@ -1,0 +1,6 @@
+/// The edits of [[core_example.replay]] as WebAssembly, to compare with the native build.
+Package {
+    name: "core_example_web"
+    deps: [Dep { name: "core_example" }]
+    ffi: Ffi { symbols: ["replay_*"] }
+}

@@ -2,53 +2,53 @@
 
 ## Purpose
 
-Beschreibt den Ausschnitt und die Zoomstufe, mit denen ein Graph betrachtet wird, und rechnet zwischen Welt- und Bildkoordinaten um.
+Describes the section and zoom level at which a graph is viewed, and converts between world and view coordinates.
 
 ## Requirements
 
-### Requirement: Umrechnung zwischen Welt und Bild
-Der Kern SHALL Punkte und Rechtecke zwischen Welt- und Bildkoordinaten in beide Richtungen umrechnen.
+### Requirement: Convert between world and view
+The core SHALL convert points and rectangles between world and view coordinates in both directions.
 
-#### Scenario: Hin und zurück
-- **WHEN** ein sichtbarer Weltpunkt im Bereich von ±100.000 in Bildkoordinaten und zurück umgerechnet wird
-- **THEN** weicht das Ergebnis um höchstens 0,1 Welteinheiten ab
+#### Scenario: There and back
+- **WHEN** a visible world point within ±100,000 is converted to view coordinates and back
+- **THEN** the result differs by at most 0.1 world units
 
-### Requirement: Ansicht verschieben
-Der Kern SHALL die Ansicht um eine Strecke in Bildpunkten verschieben, unabhängig von der Zoomstufe.
+### Requirement: Pan the view
+The core SHALL move the view by a distance in view points, regardless of the zoom level.
 
-#### Scenario: Verschieben bei doppelter Größe
-- **WHEN** die Zoomstufe 2 ist und die Ansicht um 50 Bildpunkte nach rechts verschoben wird
-- **THEN** erscheint jeder Weltpunkt 50 Bildpunkte weiter rechts
+#### Scenario: Pan at double size
+- **WHEN** the zoom level is 2 and the view is moved 50 view points to the right
+- **THEN** every world point appears 50 view points further to the right
 
-### Requirement: Zoom um einen Punkt
-Der Kern SHALL um einen Bildpunkt zoomen, sodass der Weltpunkt darunter stehen bleibt, und die Zoomstufe in einstellbaren Grenzen halten, voreingestellt 0,1 und 4.
+### Requirement: Zoom around a point
+The core SHALL zoom around a view point so that the world point under it stays in place, and keep the zoom level within adjustable limits, 0.1 and 4 by default.
 
-#### Scenario: Punkt bleibt stehen
-- **WHEN** um einen Bildpunkt gezoomt wird
-- **THEN** liegt danach derselbe Weltpunkt auf höchstens 0,5 Bildpunkte genau darunter
+#### Scenario: The point stays in place
+- **WHEN** the view is zoomed around a view point
+- **THEN** the same world point is under it afterwards, within 0.5 view points
 
-#### Scenario: Grenze erreicht
-- **WHEN** die obere Grenze erreicht ist und weiter hineingezoomt wird
-- **THEN** ändert sich die Ansicht nicht
+#### Scenario: Limit reached
+- **WHEN** the upper limit is reached and the view is zoomed in further
+- **THEN** the view does not change
 
-#### Scenario: Ungültiger Faktor
-- **WHEN** der Zoomfaktor null, negativ oder keine endliche Zahl ist
-- **THEN** ändert sich die Ansicht nicht
+#### Scenario: Invalid factor
+- **WHEN** the zoom factor is zero, negative or not a finite number
+- **THEN** the view does not change
 
-### Requirement: Graph einpassen
-Der Kern SHALL die Ansicht so einstellen, dass alle oder ausgewählte Knoten mit einem gewünschten Rand mittig in eine Fläche passen, soweit die Zoomgrenzen es zulassen.
+### Requirement: Fit the graph
+The core SHALL adjust the view so that all or the selected nodes fit into an area, centered and with the desired padding, as far as the zoom limits allow.
 
-#### Scenario: Ganzer Graph
-- **WHEN** ein Graph in eine Fläche von 1200 × 800 Bildpunkten mit 40 Bildpunkten Rand eingepasst wird und die nötige Zoomstufe in den Grenzen liegt
-- **THEN** sind alle Knoten vollständig sichtbar und mindestens 40 Bildpunkte vom Rand entfernt
+#### Scenario: Whole graph
+- **WHEN** a graph is fitted into an area of 1200 × 800 view points with a padding of 40, and the zoom level this needs is within the limits
+- **THEN** all nodes are fully visible and at least 40 view points away from the border
 
-#### Scenario: Leerer Graph oder leere Fläche
-- **WHEN** es keinen Knoten gibt oder die Fläche keinen Platz lässt
-- **THEN** ändert sich die Ansicht nicht
+#### Scenario: Empty graph or empty area
+- **WHEN** there is no node or the area leaves no room
+- **THEN** the view does not change
 
-### Requirement: Sichtbare Knoten finden
-Der Kern SHALL angeben, welche Knoten im sichtbaren Ausschnitt liegen, damit eine Oberfläche nur diese zeichnen muss.
+### Requirement: Find visible nodes
+The core SHALL tell which nodes are in the visible section, so that an interface only has to draw those.
 
-#### Scenario: Teilweise sichtbar
-- **WHEN** ein Knoten nur mit einer Ecke in den Ausschnitt ragt
-- **THEN** gehört er zu den sichtbaren Knoten
+#### Scenario: Partly visible
+- **WHEN** only a corner of a node reaches into the section
+- **THEN** it is one of the visible nodes
