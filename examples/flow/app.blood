@@ -13,12 +13,28 @@ pub struct State {
     /// Height of a title bar that the window draws on top of the page, as on macOS.
     pub title_bar: f32 = 0.0
     wanted: Option<Wanted> = .None
+    menu: Option<Menu> = .None
     notice: str = ""
+}
+
+/// What the menu offers, and where it is on the canvas.
+@derive(Copy)
+priv struct Menu { at: clotho_core.Point, about: About }
+
+@derive(Copy)
+priv enum About {
+    /// The selection, after a right click on something.
+    Selection
+    /// A new node, connected to the handle that an edge was dragged from, if any.
+    Nodes { from: Option<clotho_core.Port> }
 }
 
 pub enum Msg {
     Flow(clotho.Msg)
     Add { k: Kind }
+    /// Adds a node from the menu.
+    Place { k: Kind }
+    CloseMenu
     Rename { id: clotho_core.NodeId, to: str }
     Double { id: clotho_core.NodeId }
     /// Removes an edge.
@@ -88,8 +104,52 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
             clotho.minimap(s.flow, mut v, area, .BottomRight, { m => Msg.Flow(m) })
             clotho.controls(s.flow, mut v, area, .BottomLeft, { m => Msg.Flow(m) })
+            if s.menu is .Some(menu) { draw_menu(s, mut v, area, menu) }
         }
     }
+}
+
+priv const MENU_W: f32 = 132.0
+priv const MENU_ROW: f32 = 28.0
+
+/// On top of everything else in the canvas, and moved so that it fits in.
+priv fn draw_menu(s: State, mut v: ui.View<Msg>, area: clotho_core.Size, menu: Menu) {
+    let t = theme(s)
+    let items = entries(s, menu.about)
+    let h = items.len().to_f32() * MENU_ROW + 8.0
+    let x = std.f32.max(0.0, std.f32.min(menu.at.x, area.w - MENU_W))
+    let y = std.f32.max(0.0, std.f32.min(menu.at.y, area.h - h))
+    let paper = v.style(ui.Style { bg: .Some(t.surface), border: .Some(t.border), border_w: 1.0, radius: 8.0 })
+    let line = v.style(ui.Style { bg: .Some(t.surface), hover_bg: .Some(t.border), radius: 5.0, color: .Some(t.text), pad: ui.Insets.xy(10.0, 0.0), text_trim: .Cap })
+    v.key(.Escape, ui.Mods {}, .CloseMenu)
+    v.col("menu", ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.col("paper", ui.Box { style: paper, w: .Fixed(MENU_W), h: .Fixed(h), pad: ui.Insets.all(4.0) }) { mut v =>
+            for (label, m) in move items { v.button_box(label, label, .Fill, .Fixed(MENU_ROW), line, move m) }
+        }
+    }
+}
+
+priv fn entries(s: State, about: About) -> Vec<(str, Msg)> {
+    match about {
+        .Selection => [("Copy", Msg.Flow(.Copy)), ("Cut", Msg.Flow(.Cut)), ("Delete", Msg.Flow(.Delete))]
+        .Nodes { from } => {
+            let out: Vec<(str, Msg)> = Vec.new<(str, Msg)>()
+            let kinds: Vec<Kind> = [.Number { text: "1" }, .Text { text: "Hello" }, .Sum, .Show]
+            for k in move kinds {
+                if from is .Some(port) { if partner(s, port, k) is .None { continue } }
+                out.push(("Add ${title(k)}", Msg.Place { k: move k }))
+            }
+            out
+        }
+    }
+}
+
+/// The first handle of a new node of kind `k` that `from` may be connected with.
+priv fn partner(s: State, from: clotho_core.Port, k: Kind) -> Option<clotho_core.Handle> {
+    let .Some(n) = s.flow.editor.node(from.node) else { return .None }
+    let .Some(x) = n.handle(from.handle) else { return .None }
+    for y in handles(k) { if y.kind != x.kind && may_link(x, y) { return .Some(y) } }
+    .None
 }
 
 /// Numbers run in curves, texts in steps. A selected edge pulses.
@@ -208,12 +268,17 @@ priv fn content(s: State, mut v: ui.View<Msg>, n: clotho_core.Node<Kind>, look: 
 
 pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let changed = true
+    let had_menu = s.menu is .Some(_)
     match move m {
         .Flow(m) => {
+            if !(m is .Rest { .. } | .Tick { .. }) { s.menu = .None }
             let change = s.flow.update(m, mut cmds, { m => Msg.Flow(m) }) { _from, x, _to, y => if may_link(x, y) { .Some(Plain {}) } else { .None } }
             changed = change == .Graph
+            if s.flow.take_event() is .Some(event) { changed = react(mut s, event) || changed }
         }
         .Add { k } => add(mut s, move k)
+        .Place { k } => place(mut s, move k)
+        .CloseMenu => { s.menu = .None }
         .Rename { id, to } => rename(mut s, id, move to)
         .Double { id } => {
             let twice = (s.results.get(id) ?? 0).wrapping_mul(2)
@@ -235,6 +300,8 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Open => { s.wanted = .Some(.Open) }
     }
     if changed { s.results = numbers(s.flow.editor) }
+    // The button that had the keyboard is gone.
+    if had_menu && s.menu is .None { cmds.focus(ui.key("root").child("flow")) }
     cmds
 }
 
@@ -245,6 +312,52 @@ priv fn add(mut s: State, move k: Kind) {
     let at = s.flow.snapped(s.flow.editor.viewport.to_world(.{ x: 40.0 + step, y: 40.0 + step }))
     // Only a view moved beyond all numbers could make this fail, and then there is nothing to add to.
     let _ = put(mut s.flow.editor, at.x, at.y, move k) catch { _ => return }
+}
+
+/// Opens a menu on a right click or where a new edge ended in empty space, and adds a number on a double
+/// click. Returns whether the graph has changed.
+priv fn react(mut s: State, event: clotho.Event) -> bool {
+    match event {
+        .RightClick { on: .Empty, at } => { s.menu = .Some(Menu { at, about: .Nodes { from: .None } }) }
+        .RightClick { at, .. } => { s.menu = .Some(Menu { at, about: .Selection }) }
+        .Dropped { from, at } => { s.menu = .Some(Menu { at, about: .Nodes { from: .Some(from) } }) }
+        .DoubleClick { on: .Empty, at } => {
+            s.menu = .Some(Menu { at, about: .Nodes { from: .None } })
+            place(mut s, .Number { text: "1" })
+            return true
+        }
+        _ => {}
+    }
+    false
+}
+
+/// Adds a node where the menu is. If an edge led there, it ends at the new node, all as one step.
+priv fn place(mut s: State, move k: Kind) {
+    let .Some(menu) = s.menu else { return }
+    s.menu = .None
+    if s.flow.view_only { return }
+    let at = s.flow.editor.viewport.to_world(menu.at)
+    let from: Option<clotho_core.Port> = if menu.about is .Nodes { from } { from } else { .None }
+    let end: Option<clotho_core.Handle> = if from is .Some(port) { partner(s, port, k) } else { .None }
+    // The handle goes where the edge ended.
+    if end is .Some(h) {
+        let box = size(k)
+        at = match h.side {
+            .Left => .{ x: at.x, y: at.y - box.h * h.along }
+            .Right => .{ x: at.x - box.w, y: at.y - box.h * h.along }
+            .Top => .{ x: at.x - box.w * h.along, y: at.y }
+            .Bottom => .{ x: at.x - box.w * h.along, y: at.y - box.h }
+        }
+    }
+    let at = s.flow.snapped(at)
+    s.flow.editor.begin() catch { _ => return }
+    defer { let _ = s.flow.editor.commit() }
+    let id = put(mut s.flow.editor, at.x, at.y, move k) catch { _ => return }
+    let .Some(port) = from else { return }
+    let .Some(h) = end else { return }
+    let new = clotho_core.Port { node: id, handle: h.id }
+    let (a, b) = if h.kind == .Target { (port, new) } else { (new, port) }
+    let _ = s.flow.editor.connect(a, b, Plain {}) catch { _ => return }
 }
 
 priv fn rename(mut s: State, id: clotho_core.NodeId, move to: str) {

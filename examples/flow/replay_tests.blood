@@ -2,16 +2,21 @@ namespace flow_example
 
 /// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
 /// Update both when the example or the gestures change.
-pub const REPLAY_DIGEST: u64 = 16022830573556645462
+pub const REPLAY_DIGEST: u64 = 3367190876038542606
 
 /// Where the two buttons are.
 priv const SAVE_Y: f32 = 436.0
 priv const OPEN_Y: f32 = 472.0
+priv const RIGHT: u32 = 1u32 << ui.engine.BUTTON_SHIFT
+priv const REPEAT: u32 = 16
+priv const DOWN: f32 = 63233.0
 
 priv struct Rig { s: State, w: ui.Scene<Msg>, sh: ui.Window }
 
-priv fn Rig.event(mut r: Rig, kind: u32, mods: u32, x: f32, y: f32) {
-    let ev = ui.engine.HostEvent { kind, mods, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: r.w.now_ns + 16000000 }
+priv fn Rig.event(mut r: Rig, kind: u32, mods: u32, x: f32, y: f32) { r.after(16, kind, mods, x, y) }
+
+priv fn Rig.after(mut r: Rig, ms: u64, kind: u32, mods: u32, x: f32, y: f32) {
+    let ev = ui.engine.HostEvent { kind, mods, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: r.w.now_ns + ms * 1000000 }
     let _ = ui.engine.dispatch_host_event_with(ev, mut r.w, mut r.s, draw, on)
     let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
 }
@@ -44,11 +49,33 @@ test "the replay ends in the state the browser build must reach" {
     r.drag(0, 508.0, 243.0, 806.0, 233.0)
     let moved = r.s.flow.editor.edges()[1]
     assert moved.to == .{ node: r.s.flow.editor.nodes()[4].id, handle: NUMBER } && r.s.flow.editor.edges().len() == 5
+    // Copy "Sum" with the menu, then move it with the keyboard and back.
+    r.drag(RIGHT, 580.0, 250.0, 580.0, 250.0)
+    assert r.s.flow.editor.is_node_selected(r.s.flow.editor.nodes()[2].id) && r.s.menu is .Some(_)
+    r.drag(0, 620.0, 268.0, 620.0, 268.0)
+    assert r.s.menu is .None
+    r.key(0, DOWN)
+    r.key(REPEAT, DOWN)
+    r.key(2, DOWN)
+    assert r.s.flow.editor.nodes()[2].at.y == 320.0
+    r.key(1, 122.0)
+    r.key(1, 122.0)
+    assert r.s.flow.editor.nodes()[2].at.y == 200.0
+    // Add a number with a double click, and a sum where an edge ends.
+    r.drag(0, 500.0, 500.0, 500.0, 500.0)
+    r.drag(0, 500.0, 500.0, 500.0, 500.0)
+    assert r.s.flow.editor.nodes().len() == 6 && r.s.flow.editor.nodes()[5].at == .{ x: 340.0, y: 500.0 }
+    r.key(1, 122.0)
+    r.drag(0, 458.0, 117.0, 600.0, 600.0)
+    r.drag(0, 640.0, 618.0, 640.0, 618.0)
+    assert r.s.flow.editor.nodes().len() == 6 && r.s.flow.editor.edges().len() == 6 && r.s.menu is .None
+    r.key(1, 122.0)
+    assert r.s.flow.editor.nodes().len() == 5 && r.s.flow.editor.edges().len() == 5
     // Zoom, pan, select both numbers with a rectangle, move them, delete, undo.
     r.event(ui.engine.EV_MOVE, 0, 600.0, 400.0)
     r.event(ui.engine.EV_SCROLL, 0, 0.0, -60.0)
     r.drag(0, 700.0, 600.0, 740.0, 560.0)
-    r.drag(2, 720.0, 700.0, 172.0, 5.0)
+    r.drag(2, 720.0, 700.0, 215.0, 45.0)
     let picked = r.s.flow.editor.selected_nodes().len()
     assert picked > 0
     r.key(0, 127.0)
@@ -75,6 +102,15 @@ test "the replay ends in the state the browser build must reach" {
     assert r.s.flow.editor.viewport.offset().x < before.offset().x && r.s.flow.editor.viewport.zoom() == before.zoom()
     r.drag(0, 194.0, 690.0, 194.0, 690.0)
     assert r.s.flow.editor.viewport.zoom() > before.zoom()
+    // Hold a rectangle at the right border until the view has moved, and give up. The view moves every 16 ms.
+    // An input at exactly that moment comes before it in one build and after it in the other.
+    let before = r.s.flow.editor.viewport.offset()
+    r.event(ui.engine.EV_DOWN, 2, 700.0, 790.0)
+    r.event(ui.engine.EV_MOVE, 2, 1270.0, 700.0)
+    for _i in 0..5u32 { r.after(20, ui.engine.EV_TICK, 0, 0.0, 0.0) }
+    r.after(8, ui.engine.EV_KEY, 0, 27.0 / 16.0, 0.0)
+    r.event(ui.engine.EV_UP, 0, 1270.0, 700.0)
+    assert r.s.flow.editor.viewport.offset().x < before.x - 40.0
     // Save, undo the arrangement, open again.
     r.drag(0, 80.0, SAVE_Y, 80.0, SAVE_Y)
     assert r.s.take_wanted() == .Some(.Save) && r.s.take_wanted() is .None
