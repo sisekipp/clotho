@@ -21,9 +21,9 @@ pub enum Msg {
     Double { id: clotho_core.NodeId }
     Undo
     Redo
-    Fit { area: clotho_core.Size }
+    /// Tidies up the graph and shows all of it.
+    Arrange { area: clotho_core.Size }
     Theme
-    Lock
 }
 
 /// Four nodes that add two numbers and label the result.
@@ -76,6 +76,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             for n in s.flow.editor.nodes() {
                 clotho.node(s.flow, mut v, area, n, { m => Msg.Flow(m) }) { mut v, n, move look => content(s, mut v, n, look) }
             }
+            clotho.minimap(s.flow, mut v, area, .BottomRight, { m => Msg.Flow(m) })
+            clotho.controls(s.flow, mut v, area, .BottomLeft, { m => Msg.Flow(m) })
         }
     }
 }
@@ -96,10 +98,9 @@ priv fn sidebar(s: State, mut v: ui.View<Msg>, area: clotho_core.Size) {
         v.text_box("edit", "Edit", .Fill, .Hug, hint)
         entry(mut v, button, "Undo", .Undo)
         entry(mut v, button, "Redo", .Redo)
+        entry(mut v, button, "Arrange", .Arrange { area })
         v.text_box("view", "View", .Fill, .Hug, hint)
-        entry(mut v, button, "Fit", .Fit { area })
         entry(mut v, button, if s.dark { "Light" } else { "Dark" }, .Theme)
-        entry(mut v, button, if s.flow.view_only { "Unlock" } else { "Lock" }, .Lock)
     }
 }
 
@@ -147,12 +148,14 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Undo => { let _ = s.flow.editor.undo() }
         .Redo => { let _ = s.flow.editor.redo() }
-        .Fit { area } => s.flow.editor.fit_all(area, 40.0)
+        .Arrange { area } => {
+            if !s.flow.view_only { let _ = s.flow.editor.arrange(clotho_core.Layout {}) }
+            s.flow.editor.fit_all(area, 40.0)
+        }
         .Theme => {
             s.dark = !s.dark
             s.flow.colors = clotho.Colors.of(theme(s))
         }
-        .Lock => s.flow.view_only = !s.flow.view_only
     }
     if changed { s.results = numbers(s.flow.editor) }
     cmds

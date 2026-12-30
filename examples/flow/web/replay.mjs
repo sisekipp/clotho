@@ -2,7 +2,7 @@
 // Run after build.sh: node examples/flow/web/replay.mjs [target/web/surface.wasm]
 import { readFile } from 'node:fs/promises'
 
-const EXPECTED = 15904183961010066551n // REPLAY_DIGEST in replay_tests.blood
+const EXPECTED = 305520248639953927n // REPLAY_DIGEST in replay_tests.blood
 const RESIZE = 2, MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7
 const CMD = 1, SHIFT = 2
 
@@ -26,6 +26,9 @@ drag(SHIFT, 720, 700, 172, 5)
 step(KEY, 0, 127, 0)
 step(KEY, CMD, 122, 0)
 step(KEY, CMD, 97, 0)
+drag(0, 80, 285, 80, 285)
+drag(0, 1150, 700, 1190, 740)
+drag(0, 194, 690, 194, 690)
 
 const digest = BigInt.asUintN(64, e.state_digest(handle))
 console.log(digest === EXPECTED ? 'ok: both builds end in the same state' : `different end state: ${digest}, expected ${EXPECTED}`)

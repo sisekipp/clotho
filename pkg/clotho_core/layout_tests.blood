@@ -67,6 +67,20 @@ test "an avoidable crossing is avoided" {
     assert (e.nodes[0].at.y < e.nodes[1].at.y) == (e.nodes[3].at.y < e.nodes[2].at.y)
 }
 
+test "nodes line up with the handles they lead to" {
+    let e = Editor.new<u64, u64>()
+    let ins: Vec<Handle> = [Handle { id: 1, kind: .Target, side: .Left, along: 0.25 }, Handle { id: 3, kind: .Target, side: .Left, along: 0.75 }]
+    let a = e.add_node(Point { x: 0.0, y: 0.0 }, Size { w: 100.0, h: 40.0 }, hub(), 0)?
+    let b = e.add_node(Point { x: 0.0, y: 0.0 }, Size { w: 100.0, h: 40.0 }, hub(), 0)?
+    let c = e.add_node(Point { x: 0.0, y: 0.0 }, Size { w: 100.0, h: 200.0 }, move ins, 0)?
+    // The first node leads to the lower handle, so it belongs below the second.
+    let _ = e.connect(Port { node: a, handle: 2 }, Port { node: c, handle: 3 }, 0)?
+    let _ = e.connect(Port { node: b, handle: 2 }, Port { node: c, handle: 1 }, 0)?
+    assert e.arrange(Layout {})
+    // Both edges are straight.
+    assert e.nodes[0].at.y + 20.0 == e.nodes[2].at.y + 150.0 && e.nodes[1].at.y + 20.0 == e.nodes[2].at.y + 50.0
+}
+
 test "one step for undo, which keeps everything else, and nothing the second time" {
     let e = graph(500, [(i, i + 1) for i in 0..499u64])?
     e.select_node(e.nodes[3].id)?
@@ -125,12 +139,12 @@ test "random graphs: no overlap, edges go forward, never more crossings, always 
                 assert if round % 2 == 0 { right_of(e, a, b) } else { below(e, a, b) }
             }
         }
-        let arcs = acyclic(n, arcs_of(e))
+        let arcs = acyclic(n, arcs_of(e, how.direction))
         let layer = layers_of(n, arcs)
-        for a in arcs { assert layer[a.0] < layer[a.1] }
+        for a in arcs { assert layer[a.from] < layer[a.to] }
         let (part, parts) = parts_of(n, arcs)
         for p in 0..parts {
-            let g = part_graph([i for i in 0..n if part[i] == p], [a for a in arcs if part[a.0] == p], layer, [x.size for x in e.nodes])
+            let g = part_graph([i for i in 0..n if part[i] == p], [a for a in arcs if part[a.from] == p], layer, [x.size for x in e.nodes])
             let rank: Vec<u64> = [0 for _s in g.slots]
             for l in g.layers { set_ranks(mut rank, l) }
             let before = crossings(g, rank)
