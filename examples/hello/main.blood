@@ -1,0 +1,50 @@
+namespace hello_example
+
+struct State { flow: clotho.Flow<str, ()> }
+
+enum Msg {
+    Flow(clotho.Msg)
+    Rename { id: clotho_core.NodeId, to: str }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let area = clotho_core.Size { w: v.width(), h: v.height() }
+    clotho.canvas(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }) { mut v =>
+        for n in s.flow.editor.nodes() {
+            clotho.node(s.flow, mut v, area, n, { m => Msg.Flow(m) }) { mut v, n, move look => card(mut v, n, look) }
+        }
+    }
+}
+
+/// A node is whatever you draw. `look.px` lets it grow with the zoom.
+fn card(mut v: ui.View<Msg>, n: clotho_core.Node<str>, look: clotho.Look) {
+    let t = ui.Theme.dark()
+    let id = n.id
+    let paper = v.style(ui.Style { bg: .Some(t.surface), radius: look.px(8.0), pad: ui.Insets.all(look.px(12.0)) })
+    let text = v.style(ui.Style { font: ui.Font.sized(look.px(14.0), ui.FACE_REGULAR) })
+    v.col("card", ui.Box { style: paper, w: .Fill, h: .Fill }) { mut v =>
+        v.field("name", "Name", n.data, ui.FieldSpec { h: .Fixed(look.px(32.0)), style: text }) { move to => Msg.Rename { id, to: move to } }
+    }
+}
+
+fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        // Any source may connect to any target. Return `None` to refuse an edge.
+        .Flow(m) => { let _ = s.flow.update(m, mut cmds, { m => Msg.Flow(m) }) { _from, _source, _to, _target => .Some(()) } }
+        .Rename { id, to } => s.flow.editor.set_node_data(id, move to) catch { _gone => {} }
+    }
+    cmds
+}
+
+fn add(mut s: State, name: str, x: f32) fails { clotho_core.BadNode } {
+    let _ = s.flow.editor.add_node(.{ x, y: 200.0 }, .{ w: 160.0, h: 56.0 }, [
+        .{ id: 1, kind: .Target, side: .Left }
+        .{ id: 2, kind: .Source, side: .Right }
+    ], name.clone())?
+}
+
+pub fn main() -> u8 {
+    let s = State { flow: clotho.Flow.new<str, ()>(ui.Theme.dark()) }
+    try { add(mut s, "spin", 120.0)?; add(mut s, "weave", 420.0)? } catch { _ => return 1u8 }
+    provide { ui.WindowHost } { ui.run("Hello Clotho", 800.0, 480.0, move s, draw, on) }
+}

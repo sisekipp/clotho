@@ -5,15 +5,15 @@
   <img src="docs/assets/banner-light.svg" alt="Clotho. Node editors for the Blood language. One thread, many nodes." width="860">
 </picture>
 
-[What it will be](#what-it-will-be) · [The plan](#the-plan) · [What it will not do](#what-it-will-not-do) · [The name](#the-name) · [Working on it](#working-on-it)
+[Your first editor](#your-first-editor) · [What it is](#what-it-is) · [The plan](#the-plan) · [What it will not do](#what-it-will-not-do) · [The name](#the-name) · [Working on it](#working-on-it)
 
 </div>
 
 > [!WARNING]
-> **There is nothing to install yet.** The core works, the canvas is still to come, and this page describes where it is going. Blood itself is
+> **There is no package to install yet.** The canvas works on the desktop and in the browser, but its API will still change. Blood itself is
 > [early pre-alpha](https://github.com/anomalyco/blood#readme) and changes with every release.
 
-Clotho is going to be a library for node editors in [Blood](https://github.com/anomalyco/blood): boxes you can drag, connected by
+Clotho is a library for node editors in [Blood](https://github.com/anomalyco/blood): boxes you can drag, connected by
 lines you can draw. It takes the ideas of [React Flow](https://reactflow.dev), such as nodes, edges and handles, and builds them on
 Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md) library.
 
@@ -30,13 +30,87 @@ Blood's own [`ui`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)
 
 </div>
 
-It is an animation, not a screen recording: Clotho has no nodes with sliders yet. The [prototype](spikes/canvas) already
-runs a graph of the same size, 500 nodes and 600 edges.
+It is an animation, not a screen recording. This is what the [example](examples/flow) really looks like, here in the browser while a
+connection is being drawn:
 
-## What it will be
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/canvas/dark.png">
+  <img src="docs/canvas/light.png" alt="Five connected nodes next to a sidebar: two numbers flow into a sum, and the sum and a text flow into a node that shows the result. The node with the sum is selected, and a new red edge follows the pointer to a target." width="860">
+</picture>
 
-- **One editor, web and desktop.** The same Blood code should run in a native window and in the browser. Both are tested from the
-  first prototype on.
+## Your first editor
+
+Two nodes to drag, connect and rename. This is all of [`examples/hello`](examples/hello):
+
+```blood
+namespace hello_example
+
+struct State { flow: clotho.Flow<str, ()> }
+
+enum Msg {
+    Flow(clotho.Msg)
+    Rename { id: clotho_core.NodeId, to: str }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let area = clotho_core.Size { w: v.width(), h: v.height() }
+    clotho.canvas(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }) { mut v =>
+        for n in s.flow.editor.nodes() {
+            clotho.node(s.flow, mut v, area, n, { m => Msg.Flow(m) }) { mut v, n, move look => card(mut v, n, look) }
+        }
+    }
+}
+
+/// A node is whatever you draw. `look.px` lets it grow with the zoom.
+fn card(mut v: ui.View<Msg>, n: clotho_core.Node<str>, look: clotho.Look) {
+    let t = ui.Theme.dark()
+    let id = n.id
+    let paper = v.style(ui.Style { bg: .Some(t.surface), radius: look.px(8.0), pad: ui.Insets.all(look.px(12.0)) })
+    let text = v.style(ui.Style { font: ui.Font.sized(look.px(14.0), ui.FACE_REGULAR) })
+    v.col("card", ui.Box { style: paper, w: .Fill, h: .Fill }) { mut v =>
+        v.field("name", "Name", n.data, ui.FieldSpec { h: .Fixed(look.px(32.0)), style: text }) { move to => Msg.Rename { id, to: move to } }
+    }
+}
+
+fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        // Any source may connect to any target. Return `None` to refuse an edge.
+        .Flow(m) => { let _ = s.flow.update(m, mut cmds, { m => Msg.Flow(m) }) { _from, _source, _to, _target => .Some(()) } }
+        .Rename { id, to } => s.flow.editor.set_node_data(id, move to) catch { _gone => {} }
+    }
+    cmds
+}
+
+fn add(mut s: State, name: str, x: f32) fails { clotho_core.BadNode } {
+    let _ = s.flow.editor.add_node(.{ x, y: 200.0 }, .{ w: 160.0, h: 56.0 }, [
+        .{ id: 1, kind: .Target, side: .Left }
+        .{ id: 2, kind: .Source, side: .Right }
+    ], name.clone())?
+}
+
+pub fn main() -> u8 {
+    let s = State { flow: clotho.Flow.new<str, ()>(ui.Theme.dark()) }
+    try { add(mut s, "spin", 120.0)?; add(mut s, "weave", 420.0)? } catch { _ => return 1u8 }
+    provide { ui.WindowHost } { ui.run("Hello Clotho", 800.0, 480.0, move s, draw, on) }
+}
+```
+
+Clone this repository, install Blood 0.0.26, and run it, or the larger example:
+
+```sh
+blood run examples/hello
+blood run examples/flow/desktop
+examples/flow/web/build.sh && npx serve target/web   # in the browser; needs LLVM's wasm-ld
+```
+
+Drag nodes, or empty space to move the view. The wheel zooms. Drag from handle to handle to connect. Hold Shift and drag to select with
+a rectangle, and Cmd or Ctrl while clicking to select more. Delete, undo (Cmd/Ctrl+Z), redo (Cmd/Ctrl+Shift+Z), select all
+(Cmd/Ctrl+A) and Escape do what you expect.
+
+## What it is
+
+- **One editor, web and desktop.** The same Blood code runs in a native window and in the browser. A test plays the same input into
+  both and expects the same result.
 - **Your nodes, not ours.** A node is whatever you can draw with `ui`: a label, a form, a chart.
 - **A core without a screen.** The graph, the viewport, the selection and undo know nothing about drawing, so they can be tested
   without a window.
@@ -48,13 +122,13 @@ runs a graph of the same size, 500 nodes and 600 edges.
 |---|---|---|
 | [**Feasibility**](openspec/changes/canvas-feasibility/proposal.md) | 500 nodes to drag, zoom and connect, on the desktop and in the browser | [Prototype measured](docs/feasibility.md) |
 | [**Core**](openspec/changes/archive/2026-12-29-core-without-ui/proposal.md) | Graph, viewport, selection, undo | [Done](pkg/clotho_core) |
-| [**Canvas**](openspec/changes/canvas/proposal.md) | Custom nodes, handles, edges, pan and zoom | Proposed |
+| [**Canvas**](openspec/changes/canvas/proposal.md) | Custom nodes, handles, edges, pan and zoom | [Works, in review](docs/canvas.md) |
 | **Extras** | Minimap, controls, automatic layout | Later |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
 prototype has to show that 500 nodes stay smooth, before there is an API to regret.
 
-## The core today
+## The core on its own
 
 [`clotho_core`](pkg/clotho_core) holds the graph without drawing it. Your data goes into the nodes, and the editor keeps the edges
 valid and remembers how to undo:

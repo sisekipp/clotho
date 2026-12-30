@@ -1,21 +1,28 @@
 /// WebAssembly exports that bind the canvas to `ui.web.Surface`.
 /// Adapted from tools/ui-preview/frame.blood in https://github.com/anomalyco/blood (v0.0.26),
 /// MIT License, Copyright (c) 2026 Anomaly. The full notice is in LICENSE-blood.txt.
-namespace clotho_spike_web
+namespace flow_example_web
 
 struct Session {
-    model: clotho_spike.State
-    surface: ui.web.Surface<clotho_spike.Msg>
+    model: flow_example.State
+    surface: ui.web.Surface<flow_example.Msg>
 }
 
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
-    let model = clotho_spike.State.demo()
-    model.look(clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
-    std.hot.box_new<Session>(Session {
-        model
-        surface: ui.web.Surface.open<clotho_spike.Msg>(width, height, reduced)
-    })
+    let model = flow_example.State.new() catch { _ => return 0u64 }
+    open(move model, width, height, reduced)
+}
+
+/// The graph with 500 nodes, for measuring.
+@export("open_large")
+pub fn open_large(width: f32, height: f32, reduced: bool) -> u64 {
+    let model = flow_example.State.large() catch { _ => return 0u64 }
+    open(move model, width, height, reduced)
+}
+
+priv fn open(move model: flow_example.State, width: f32, height: f32, reduced: bool) -> u64 {
+    std.hot.box_new<Session>(Session { model: move model, surface: ui.web.Surface.open<flow_example.Msg>(width, height, reduced) })
 }
 
 /// A digest of positions, edges and viewport, for comparing with the native build.
@@ -24,6 +31,14 @@ pub fn state_digest(handle: u64) -> u64 {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
     defer { std.hot.box_put<Session>(handle, move s) }
     s.model.digest()
+}
+
+/// Whether the page should draw its text fields for a dark background.
+@export("state_dark")
+pub fn state_dark(handle: u64) -> bool {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return true }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.model.dark
 }
 
 @export("close_surface")
@@ -37,7 +52,7 @@ pub fn step_surface(
 ) -> u32 {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
     defer { std.hot.box_put<Session>(handle, move s) }
-    let h = s.surface.step_with(mut s.model, now_ns, kind, mods, a, b, clotho_spike.draw, clotho_spike.on)
+    let h = s.surface.step_with(mut s.model, now_ns, kind, mods, a, b, flow_example.draw, flow_example.on)
     ui.web.write_header(h, mut header)
 }
 
@@ -47,7 +62,7 @@ pub fn edit_surface(
 ) -> bool {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
     defer { std.hot.box_put<Session>(handle, move s) }
-    s.surface.edit_with(mut s.model, id, time_ns, basis, command, anchor, caret, data, clotho_spike.draw, clotho_spike.on)
+    s.surface.edit_with(mut s.model, id, time_ns, basis, command, anchor, caret, data, flow_example.draw, flow_example.on)
 }
 
 // Reborrow `out` as `out[0u64..len]` so its scope ends before `defer` restores `s`

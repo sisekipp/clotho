@@ -1,0 +1,11 @@
+/// Desktop entry points: `flow_example_desktop.main` opens the editor,
+/// `flow_example_desktop.bench.main` measures frame times with 500 nodes.
+Package {
+    name: "flow_example_desktop"
+    entry: "flow_example_desktop.main"
+    deps: [
+        Dep { name: "clotho_core" }
+        Dep { name: "flow_example" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

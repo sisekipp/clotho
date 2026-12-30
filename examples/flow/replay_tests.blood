@@ -1,0 +1,68 @@
+namespace flow_example
+
+/// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
+/// Update both when the example or the gestures change.
+pub const REPLAY_DIGEST: u64 = 15904183961010066551
+
+priv struct Rig { s: State, w: ui.Scene<Msg>, sh: ui.Window }
+
+priv fn Rig.event(mut r: Rig, kind: u32, mods: u32, x: f32, y: f32) {
+    let ev = ui.engine.HostEvent { kind, mods, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: r.w.now_ns + 16000000 }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut r.w, mut r.s, draw, on)
+    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
+}
+
+priv fn Rig.drag(mut r: Rig, mods: u32, x0: f32, y0: f32, x1: f32, y1: f32) {
+    r.event(ui.engine.EV_MOVE, mods, x0, y0)
+    r.event(ui.engine.EV_DOWN, mods, x0, y0)
+    r.event(ui.engine.EV_MOVE, mods, x1, y1)
+    r.event(ui.engine.EV_UP, mods, x1, y1)
+}
+
+/// Keys carry their code where pointer events carry `x`.
+priv fn Rig.key(mut r: Rig, mods: u32, code: f32) { r.event(ui.engine.EV_KEY, mods, code / 16.0, 0.0) }
+
+test "the replay ends in the state the browser build must reach" {
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    w.prefer(.Instant)
+    let r = Rig { s: State.new()?, w: move w, sh: ui.Window.headless(.Dark) }
+    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
+    // Move the first number, connect it to "Show", and fail to connect it to the text.
+    r.drag(0, 300.0, 132.0, 330.0, 92.0)
+    assert r.s.flow.editor.nodes()[0].at == .{ x: 90.0, y: 80.0 }
+    r.drag(0, 448.0, 117.0, 806.0, 233.0)
+    assert r.s.flow.editor.edges().len() == 5
+    r.drag(0, 448.0, 117.0, 883.0, 201.0)
+    assert r.s.flow.editor.edges().len() == 5
+    // Zoom, pan, select both numbers with a rectangle, move them, delete, undo.
+    r.event(ui.engine.EV_MOVE, 0, 600.0, 400.0)
+    r.event(ui.engine.EV_SCROLL, 0, 0.0, -60.0)
+    r.drag(0, 700.0, 600.0, 740.0, 560.0)
+    r.drag(2, 720.0, 700.0, 172.0, 5.0)
+    let picked = r.s.flow.editor.selected_nodes().len()
+    assert picked > 0
+    r.key(0, 127.0)
+    assert r.s.flow.editor.nodes().len() == 5 - picked
+    r.key(1, 122.0)
+    assert r.s.flow.editor.nodes().len() == 5
+    r.key(1, 97.0)
+    assert r.s.flow.editor.selected_nodes().len() == 5
+    assert r.s.digest() == REPLAY_DIGEST
+}
+
+test "only equal types connect, and results follow the edges" {
+    let e = clotho_core.Editor.new<Kind, ()>()
+    let two = put(mut e, 0.0, 0.0, .Number { text: "2" })?
+    let odd = put(mut e, 0.0, 0.0, .Number { text: "x" })?
+    let sum = put(mut e, 0.0, 0.0, .Sum)?
+    let more = put(mut e, 0.0, 0.0, .Sum)?
+    let _ = e.connect(.{ node: two, handle: OUT + NUMBER }, .{ node: sum, handle: NUMBER }, ())?
+    let _ = e.connect(.{ node: odd, handle: OUT + NUMBER }, .{ node: sum, handle: SECOND_NUMBER }, ())?
+    let _ = e.connect(.{ node: sum, handle: OUT + NUMBER }, .{ node: more, handle: NUMBER }, ())?
+    let _ = e.connect(.{ node: sum, handle: OUT + NUMBER }, .{ node: more, handle: SECOND_NUMBER }, ())?
+    let r = numbers(e)
+    assert (r.get(sum) ?? -1) == 2 && (r.get(more) ?? -1) == 4
+    // A circle ends all the same.
+    let _ = e.connect(.{ node: more, handle: OUT + NUMBER }, .{ node: sum, handle: NUMBER }, ())?
+    let _ = numbers(e)
+}

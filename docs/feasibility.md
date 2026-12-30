@@ -1,6 +1,6 @@
 # Feasibility: a node canvas on Blood's `ui`
 
-As of December 29, 2026, Blood 0.0.26, commit `e48f9b9`. The change behind it is [canvas-feasibility](../openspec/changes/canvas-feasibility/proposal.md), the prototype is in [spikes/canvas](../spikes/canvas/README.md).
+As of December 29, 2026, Blood 0.0.26, commit `e48f9b9`. The change behind it is [canvas-feasibility](../openspec/changes/canvas-feasibility/proposal.md), the prototype is in [spikes/canvas](https://github.com/sisekipp/clotho/blob/d3a9c7e/spikes/canvas/README.md).
 
 ## Result
 

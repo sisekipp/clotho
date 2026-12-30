@@ -1,0 +1,92 @@
+/// What the nodes mean: numbers and texts that flow along the edges.
+namespace flow_example
+
+pub enum Kind {
+    /// A number to type in.
+    Number { text: str }
+    /// A text to type in.
+    Text { text: str }
+    /// Adds the numbers that arrive at its two targets.
+    Sum
+    /// Shows a text and a number.
+    Show
+}
+
+/// What flows out of a source or into a target. A handle's id tells its type.
+const NUMBER: u32 = 10
+const TEXT: u32 = 20
+const SECOND_NUMBER: u32 = 11
+const OUT: u32 = 100
+
+@derive(Copy, Eq, Show)
+priv enum Type { Number, Text }
+
+priv fn type_of(h: clotho_core.Handle) -> Type { if h.id % OUT == TEXT { .Text } else { .Number } }
+
+/// The rule for edges: numbers go to numbers, texts to texts.
+pub fn may_link(x: clotho_core.Handle, y: clotho_core.Handle) -> bool { type_of(x) == type_of(y) }
+
+priv fn title(k: Kind) -> str {
+    match k { .Number { .. } => "Number", .Text { .. } => "Text", .Sum => "Sum", .Show => "Show" }
+}
+
+priv fn handles(k: Kind) -> Vec<clotho_core.Handle> {
+    match k {
+        .Number { .. } => [.{ id: OUT + NUMBER, kind: .Source, side: .Right }]
+        .Text { .. } => [.{ id: OUT + TEXT, kind: .Source, side: .Right }]
+        .Sum => [
+            .{ id: NUMBER, kind: .Target, side: .Left, along: 0.3 }, .{ id: SECOND_NUMBER, kind: .Target, side: .Left, along: 0.7 }
+            .{ id: OUT + NUMBER, kind: .Source, side: .Right }
+        ]
+        .Show => [.{ id: TEXT, kind: .Target, side: .Top }, .{ id: NUMBER, kind: .Target, side: .Left }]
+    }
+}
+
+priv fn size(k: Kind) -> clotho_core.Size {
+    match k { .Number { .. } => .{ w: 190.0, h: 74.0 }, .Text { .. } => .{ w: 190.0, h: 74.0 }, _ => .{ w: 150.0, h: 62.0 } }
+}
+
+/// Adds a node of this kind.
+pub fn put(mut e: clotho_core.Editor<Kind, ()>, x: f32, y: f32, move k: Kind) -> clotho_core.NodeId fails { clotho_core.BadNode } {
+    let hs = handles(k)
+    let s = size(k)
+    e.add_node(.{ x, y }, s, move hs, move k)?
+}
+
+/// Results travel one edge per round. Longer chains stay unfinished, and circles do not run forever.
+priv const ROUNDS: u32 = 64
+
+/// The number that each node gives or shows.
+pub fn numbers(e: clotho_core.Editor<Kind, ()>) -> Map<clotho_core.NodeId, i64> {
+    let now = Map.new<clotho_core.NodeId, i64>()
+    for n in e.nodes() { let _ = now.insert(n.id, own_number(n.data)) }
+    for _round in 0..ROUNDS {
+        let next = Map.new<clotho_core.NodeId, i64>()
+        for n in e.nodes() { let _ = next.insert(n.id, own_number(n.data)) }
+        for x in e.edges() {
+            if x.to.handle == TEXT { continue }
+            let _ = next.insert(x.to.node, (next.get(x.to.node) ?? 0).wrapping_add(now.get(x.from.node) ?? 0))
+        }
+        let same = true
+        for n in e.nodes() { if (now.get(n.id) ?? 0) != (next.get(n.id) ?? 0) { same = false } }
+        now = move next
+        if same { break }
+    }
+    now
+}
+
+/// Anything that is not a number counts as zero.
+priv fn own_number(k: Kind) -> i64 {
+    match k { .Number { text } => std.num.parse_i64(text) catch { _ => 0 }, _ => 0 }
+}
+
+/// The text that arrives at a node.
+pub fn text_of(e: clotho_core.Editor<Kind, ()>, id: clotho_core.NodeId) -> str {
+    for x in e.edges() {
+        if x.to.node == id && x.to.handle == TEXT {
+            let .Some(n) = e.node(x.from.node) else { continue }
+            if n.data is .Text { text } { return text.clone() }
+        }
+    }
+    "Nothing"
+}

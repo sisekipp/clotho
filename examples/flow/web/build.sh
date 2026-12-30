@@ -9,10 +9,10 @@ rev=5e39bf1df33b6f948a10ad29dc8060682bf0233d # v0.0.26
 raw="https://raw.githubusercontent.com/anomalyco/blood/$rev/pkg/ui"
 mkdir -p "$out"
 cd "$root"
-blood build clotho_spike_web --cdylib --release --target wasm32-unknown-unknown -o "$out/surface.wasm"
+blood build flow_example_web --cdylib --release --target wasm32-unknown-unknown -o "$out/surface.wasm"
 for f in abi trap host window render editor; do
     curl -fsSL "$raw/web/js/$f.js" -o "$out/$f.js"
 done
 curl -fsSL "$raw/linux/shaders.wgsl.inc" -o "$out/ui.wgsl"
-cp "$here/"{index.html,app.js,bench.js,LICENSE-blood.txt} "$out/"
+cp "$here/"{index.html,app.js,bands.js,bench.js,LICENSE-blood.txt} "$out/"
 echo "built $out"

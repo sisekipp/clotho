@@ -1,9 +1,10 @@
-/// Throwaway feasibility prototype: a node canvas on top of `ui`, shared by desktop and browser.
+/// A node canvas for `ui`: draws a graph from `clotho_core` and lets people edit it with mouse and keyboard.
 Package {
-    name: "clotho_spike"
+    name: "clotho"
     caps: []
     test_caps: [.Stdio]
     deps: [
+        Dep { name: "clotho_core" }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
     ]
 }

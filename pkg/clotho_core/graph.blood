@@ -5,6 +5,9 @@ namespace clotho_core
 @derive(Copy, Eq, Ord, Hash, Show)
 pub struct NodeId { priv raw: u64 }
 
+/// The id as a number, for example as a key in a user interface.
+pub fn NodeId.to_u64(id: NodeId) -> u64 { id.raw }
+
 /// Names one edge of one editor for good: no other edge ever gets the same id.
 @derive(Copy, Eq, Ord, Hash, Show)
 pub struct EdgeId { priv raw: u64 }

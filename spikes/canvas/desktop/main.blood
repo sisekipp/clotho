@@ -1,7 +1,0 @@
-namespace clotho_spike_desktop
-
-pub fn main() -> u8 {
-    let s = clotho_spike.State.demo()
-    s.look(clotho_spike.Viewport { x: 20.0, y: 40.0, zoom: 0.25 })
-    provide { ui.WindowHost } { ui.run("Clotho", 1280.0, 800.0, move s, clotho_spike.draw, clotho_spike.on) }
-}
