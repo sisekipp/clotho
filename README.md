@@ -232,7 +232,7 @@ file dialogs on macOS and in the browser.
 | [**Saving**](openspec/changes/archive/2026-12-30-save-and-load/proposal.md) | Write a graph as JSON and load it again | [Done](#saving-and-loading) |
 | [**Copying and grid**](openspec/changes/archive/2026-12-30-copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | [Done](docs/canvas.md#copying-and-grid) |
 | [**Edges**](openspec/changes/edge-looks/proposal.md) | Shapes, arrowheads, labels, a look of its own, own drawing, reconnecting | [Done](docs/canvas.md#edges) |
-| **Input** | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | Later |
+| [**Input**](openspec/changes/more-input/proposal.md) | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | Planned |
 | **Nodes** | Resize with the mouse, size from the content, toolbar, lock or hide single nodes, bring to front | Later |
 | **Groups** | Nodes inside of nodes that move together | Later |
 | **Accessibility** | Reach nodes and edges with the keyboard and a screen reader | Later |
