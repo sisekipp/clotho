@@ -22,8 +22,8 @@ priv fn grab_reach(r: clotho_core.Rect, zoom: f32) -> f32 {
     std.f32.max(HANDLE_R * zoom, std.f32.min(std.f32.max(8.0 * zoom, 6.0), std.f32.min(r.w, r.h) * 0.25))
 }
 
-/// The topmost node at `at` wins with its handles, then the nearest edge.
-priv fn hit<N, E>(f: Flow<N, E>, at: clotho_core.Point) -> Hit {
+/// The topmost node at `at` wins with its handles, then `edge`, which the canvas has found there.
+priv fn hit<N, E>(f: Flow<N, E>, at: clotho_core.Point, edge: Option<clotho_core.EdgeId>) -> Hit {
     let zoom = f.editor.viewport.zoom()
     let dot = clotho_core.Rect { x: at.x, y: at.y, w: 0.0, h: 0.0 }
     let nodes = f.editor.nodes()
@@ -44,13 +44,7 @@ priv fn hit<N, E>(f: Flow<N, E>, at: clotho_core.Point) -> Hit {
         }
         if r.contains(dot) { return .Node { id: n.id } }
     }
-    let found: Hit = .Nothing
-    let least = EDGE_REACH
-    for e in f.editor.edges() {
-        let .Some(k) = edge_curve(f, e) else { continue }
-        if curve_distance(k, at, least) is .Some(d) { found = .Edge { id: e.id }; least = d }
-    }
-    found
+    if edge is .Some(id) { .Edge { id } } else { .Nothing }
 }
 
 /// The nearest handle of this kind within reach of `at`.

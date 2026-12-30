@@ -1,0 +1,269 @@
+/// Where an edge runs, in view points, whatever its shape.
+namespace clotho
+
+@derive(Copy)
+priv enum Piece {
+    Line { a: clotho_core.Point, b: clotho_core.Point }
+    /// Bends from `a` to `c` around the corner `b`.
+    Corner { a: clotho_core.Point, b: clotho_core.Point, c: clotho_core.Point }
+    Bend { k: Curve }
+}
+
+/// An arrowhead. `back` is the direction from its tip along the edge, of length 1.
+@derive(Copy)
+priv struct Head { tip: clotho_core.Point, back: clotho_core.Point, size: f32, kind: Tip }
+
+/// Where an edge runs, for drawing along it.
+pub struct EdgePath {
+    priv pieces: Vec<Piece>
+    /// The length of each piece, once [[measured]].
+    priv lens: Vec<f32>
+    priv heads: Vec<Head>
+    /// How many view points a world unit takes.
+    pub zoom: f32
+    pub selected: bool
+}
+
+/// Where one end of an edge is, and the side it leaves its node on.
+@derive(Copy)
+priv struct End { at: clotho_core.Point, side: clotho_core.Side }
+
+/// The radius of the corners of a step, in world units.
+priv const STEP_ROUND: f32 = 8.0
+/// The size of an arrowhead on a thin edge, in world units.
+priv const HEAD: f32 = 10.0
+/// Smaller arrowheads cannot be made out, in view points.
+priv const LEAST_HEAD: f32 = 4.0
+
+/// The point `t` of the way along the edge, from 0 at its source to 1 at its target, in view points.
+pub fn EdgePath.at(p: EdgePath, t: f32) -> ui.canvas.Pt { pt(along(p, t)) }
+
+priv fn along(p: EdgePath, t: f32) -> clotho_core.Point {
+    let total: f32 = 0.0
+    for l in p.lens { total += l }
+    let left = total * std.f32.max(0.0, std.f32.min(1.0, t))
+    let n = p.pieces.len()
+    for i in 0..n {
+        if left <= p.lens[i] || i + 1 == n { return p.pieces[i].walk(left) }
+        left -= p.lens[i]
+    }
+    .{ x: 0.0, y: 0.0 }
+}
+
+priv fn measured(move p: EdgePath) -> EdgePath {
+    for x in p.pieces { p.lens.push(x.length()) }
+    p
+}
+
+/// The place `t` of the way through the formula of the piece, which is not the same as its length.
+priv fn piece_at(p: Piece, t: f32) -> clotho_core.Point {
+    match p {
+        .Line { a, b } => mix(a, b, t)
+        .Corner { a, b, c } => mix(mix(a, b, t), mix(b, c, t), t)
+        .Bend { k } => curve_at(k, t)
+    }
+}
+
+priv fn Piece.steps(p: Piece) -> u32 { match p { .Line { .. } => 1, .Corner { .. } => 8, .Bend { .. } => PIECES } }
+
+priv fn Piece.length(p: Piece) -> f32 {
+    let sum: f32 = 0.0
+    let from = piece_at(p, 0.0)
+    let n = p.steps()
+    for i in 0..n {
+        let to = piece_at(p, (i + 1).to_f32() / n.to_f32())
+        sum += distance(from, to)
+        from = to
+    }
+    sum
+}
+
+/// The point after `left` view points of the piece.
+priv fn Piece.walk(p: Piece, left: f32) -> clotho_core.Point {
+    let from = piece_at(p, 0.0)
+    let rest = left
+    let n = p.steps()
+    for i in 0..n {
+        let to = piece_at(p, (i + 1).to_f32() / n.to_f32())
+        let d = distance(from, to)
+        if rest <= d && d > 0.0 { return mix(from, to, rest / d) }
+        rest -= d
+        from = to
+    }
+    from
+}
+
+priv fn Piece.hull(p: Piece) -> clotho_core.Rect {
+    match p {
+        .Line { a, b } => clotho_core.Rect.from_corners(a, b)
+        .Corner { a, b, c } => clotho_core.Rect.from_corners(a, b).union(clotho_core.Rect.from_corners(b, c))
+        .Bend { k } => hull(k)
+    }
+}
+
+/// Whether any of the edge, or of what is drawn up to `margin` beside it, can lie in `seen`.
+priv fn path_near(p: EdgePath, seen: clotho_core.Rect, margin: f32) -> bool {
+    let around = grown(seen, margin)
+    for x in p.pieces { if x.hull().touches(around) { return true } }
+    false
+}
+
+priv fn grown(r: clotho_core.Rect, by: f32) -> clotho_core.Rect {
+    .{ x: r.x - by, y: r.y - by, w: r.w + by * 2.0, h: r.h + by * 2.0 }
+}
+
+/// How far `at` is from the edge, if that is at most `reach`.
+priv fn path_distance(p: EdgePath, at: clotho_core.Point, reach: f32) -> Option<f32> {
+    let best = std.f32.INFINITY
+    let near = grown(.{ x: at.x, y: at.y, w: 0.0, h: 0.0 }, reach)
+    for x in p.pieces {
+        if !x.hull().touches(near) { continue }
+        let from = piece_at(x, 0.0)
+        let n = x.steps()
+        for i in 0..n {
+            let to = piece_at(x, (i + 1).to_f32() / n.to_f32())
+            best = std.f32.min(best, segment_distance(at, from, to))
+            from = to
+        }
+    }
+    for h in p.heads { best = std.f32.min(best, segment_distance(at, h.tip, plus(h.tip, h.back, h.size))) }
+    if best <= reach { .Some(best) } else { .None }
+}
+
+/// Where the edge shows, or `None` if one of its handles is gone.
+priv fn route<N, E>(f: Flow<N, E>, e: clotho_core.Edge<E>, l: EdgeLook) -> Option<EdgePath> {
+    let .Some((a, b)) = ends(f, e) else { return .None }
+    let view = f.editor.viewport
+    let between: Vec<clotho_core.Point> = Vec.new<clotho_core.Point>()
+    if l.shape is .Through { points } {
+        for p in points { if std.f32.is_finite(p.x) && std.f32.is_finite(p.y) { between.push(view.to_view(p)) } }
+    }
+    .Some(path(a, b, l, move between, view.zoom(), f.editor.is_edge_selected(e.id)))
+}
+
+/// `between` holds the points of an own path.
+priv fn path(a: End, b: End, l: EdgeLook, move between: Vec<clotho_core.Point>, zoom: f32, selected: bool) -> EdgePath {
+    let direct = l.shape is .Straight | .Through { .. }
+    let n = between.len()
+    let size = std.f32.max(HEAD, l.width * 3.0) * zoom
+    let heads = Vec.new<Head>()
+    let (from, to) = (a.at, b.at)
+    let after = if n > 0 { between[0] } else { b.at }
+    let before = if n > 0 { between[n - 1] } else { a.at }
+    // Two arrowheads need room for both on the same straight piece.
+    let sharing: f32 = if n == 0 && l.start != .None && l.end != .None { 2.0 } else { 1.0 }
+    let room = (size + HANDLE_R * zoom) * sharing
+    if l.start != .None && size >= LEAST_HEAD && (!direct || distance(a.at, after) > room) {
+        let h = head(a, after, direct, size, l.start, zoom)
+        from = h.line_end()
+        heads.push(h)
+    }
+    if l.end != .None && size >= LEAST_HEAD && (!direct || distance(b.at, before) > room) {
+        let h = head(b, before, direct, size, l.end, zoom)
+        to = h.line_end()
+        heads.push(h)
+    }
+    let pieces = Vec.new<Piece>()
+    match l.shape {
+        .Curve => {
+            let k = curve(a.at, a.side, b.at, b.side, zoom)
+            pieces.push(.Bend { k: Curve { a: from, b: k.b, c: k.c, d: to } })
+        }
+        .Straight | .Through { .. } => {
+            let last = from
+            for p in between { pieces.push(.Line { a: last, b: p }); last = p }
+            pieces.push(.Line { a: last, b: to })
+        }
+        .Step => {
+            // Handle, arrowhead and corner fit in before the first turn.
+            let corners = step_corners(a, b, size + (HANDLE_R + STEP_ROUND) * zoom)
+            round_off(mut pieces, from, corners, to, STEP_ROUND * zoom)
+        }
+    }
+    EdgePath { pieces: move pieces, lens: Vec.new<f32>(), heads: move heads, zoom, selected }
+}
+
+/// The arrowhead at `end`, whose edge goes on to `next`. It lies outside of the handle, which would hide it.
+priv fn head(end: End, next: clotho_core.Point, direct: bool, size: f32, kind: Tip, zoom: f32) -> Head {
+    let d = distance(end.at, next)
+    let back = if direct && d > 0.0 { clotho_core.Point { x: (next.x - end.at.x) / d, y: (next.y - end.at.y) / d } } else { outward(end.side) }
+    Head { tip: plus(end.at, back, HANDLE_R * zoom), back, size, kind }
+}
+
+/// The line ends inside a filled arrowhead, so that its square end does not show.
+priv fn Head.line_end(h: Head) -> clotho_core.Point {
+    if h.kind == .Filled { plus(h.tip, h.back, h.size * 0.7) } else { h.tip }
+}
+
+/// The corners of a line that leaves `a` and arrives at `b` straight and turns only by right angles.
+priv fn step_corners(a: End, b: End, gap: f32) -> Vec<clotho_core.Point> {
+    let (ad, bd) = (outward(a.side), outward(b.side))
+    // Everything below is for a line that leaves sideways. The others are the same with x and y swapped.
+    if ad.x == 0.0 {
+        let turned = step_corners(End { at: swapped(a.at), side: swapped_side(a.side) }, End { at: swapped(b.at), side: swapped_side(b.side) }, gap)
+        return [swapped(p) for p in turned]
+    }
+    let (p, q) = (a.at, b.at)
+    let (p1, q1) = (plus(p, ad, gap), plus(q, bd, gap))
+    if bd.x == 0.0 {
+        // One turn, if it lies ahead of both ends.
+        if (q.x - p1.x) * ad.x >= 0.0 && (p.y - q1.y) * bd.y >= 0.0 { return [.{ x: q.x, y: p.y }] }
+        return [p1, .{ x: p1.x, y: q1.y }, q1]
+    }
+    let apart = std.f32.abs(p.y - q.y) >= gap * 2.0
+    let below = std.f32.max(p.y, q.y) + gap * 3.0
+    if ad.x == bd.x {
+        // One end lies in the way of the other.
+        if !apart && std.f32.abs(p.x - q.x) > gap { return [p1, .{ x: p1.x, y: below }, .{ x: q1.x, y: below }, q1] }
+        let x = if ad.x > 0.0 { std.f32.max(p1.x, q1.x) } else { std.f32.min(p1.x, q1.x) }
+        return [.{ x, y: p.y }, .{ x, y: q.y }]
+    }
+    if (q1.x - p1.x) * ad.x >= 0.0 {
+        let x = (p.x + q.x) * 0.5
+        return [.{ x, y: p.y }, .{ x, y: q.y }]
+    }
+    // The target lies behind: back between the two ends, or below them if there is no room.
+    let y = if apart { (p.y + q.y) * 0.5 } else { below }
+    [p1, .{ x: p1.x, y }, .{ x: q1.x, y }, q1]
+}
+
+/// Lines from `from` over `corners` to `to`, with the corners rounded by at most `radius`.
+priv fn round_off(mut pieces: Vec<Piece>, from: clotho_core.Point, corners: [clotho_core.Point], to: clotho_core.Point, radius: f32) {
+    let last = from
+    let n = corners.len()
+    for i in 0..n {
+        let c = corners[i]
+        let next = if i + 1 < n { corners[i + 1] } else { to }
+        // The next corner needs its half of the way as well.
+        let after = distance(c, next) * (if i + 1 < n { 0.5f32 } else { 1.0f32 })
+        let (d, e) = (distance(last, c), distance(c, next))
+        let r = std.f32.min(radius, std.f32.min(d, after))
+        // Straight on, as when both ends are at the same height.
+        let cross = (c.x - last.x) * (next.y - c.y) - (c.y - last.y) * (next.x - c.x)
+        if !(r > 0.0) || std.f32.abs(cross) <= 0.001 * d * e { continue }
+        let (into, out) = (mix(c, last, r / d), mix(c, next, r / e))
+        if d > r { pieces.push(.Line { a: last, b: into }) }
+        pieces.push(.Corner { a: into, b: c, c: out })
+        last = out
+    }
+    pieces.push(.Line { a: last, b: to })
+}
+
+priv fn mix(a: clotho_core.Point, b: clotho_core.Point, t: f32) -> clotho_core.Point { .{ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+
+priv fn plus(p: clotho_core.Point, dir: clotho_core.Point, by: f32) -> clotho_core.Point { .{ x: p.x + dir.x * by, y: p.y + dir.y * by } }
+
+priv fn outward(s: clotho_core.Side) -> clotho_core.Point {
+    match s {
+        .Left => .{ x: -1.0, y: 0.0 }
+        .Right => .{ x: 1.0, y: 0.0 }
+        .Top => .{ x: 0.0, y: -1.0 }
+        .Bottom => .{ x: 0.0, y: 1.0 }
+    }
+}
+
+priv fn swapped(p: clotho_core.Point) -> clotho_core.Point { .{ x: p.y, y: p.x } }
+
+priv fn swapped_side(s: clotho_core.Side) -> clotho_core.Side {
+    match s { .Left => .Top, .Top => .Left, .Right => .Bottom, .Bottom => .Right }
+}

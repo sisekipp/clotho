@@ -12,8 +12,8 @@ pub struct Flow<N, E> {
     /// Dots or lines behind the graph, and what nodes snap to. None at first.
     pub grid: Option<Grid>
     priv gesture: Gesture
-    /// The node whose pane took the press of this gesture, see [[node]]. It keeps the pane until the end.
-    priv through: Option<clotho_core.NodeId>
+    /// The pane that took the press of this gesture. It stays until the end.
+    priv through: Option<Through>
     /// While zooming, the zoom that node content is laid out at. It lags behind, so that `ui` does not
     /// have to draw every glyph again for each frame.
     priv held_zoom: Option<f32>
@@ -28,7 +28,8 @@ pub struct Flow<N, E> {
 @derive(Copy, Eq, Show)
 pub enum Msg {
     /// The left button went down. `add` extends the selection, `area` starts a selection rectangle.
-    Down { at: clotho_core.Point, add: bool, area: bool, through: Option<Through> }
+    /// `edge` is the edge that shows at this place, if any: only the canvas knows its shape.
+    Down { at: clotho_core.Point, add: bool, area: bool, edge: Option<clotho_core.EdgeId>, through: Option<Through> }
     Move { at: clotho_core.Point }
     Up { at: clotho_core.Point }
     /// Ends the gesture as if it had never begun.
@@ -56,9 +57,10 @@ pub enum Msg {
     Lock
 }
 
-/// A press on a node that covers another one.
+/// A press that a pane took for the canvas: that of a node which covers another one, that of the label
+/// of an edge, or that of a node which covers a label, which has both.
 @derive(Copy, Eq, Show)
-pub struct Through { priv node: clotho_core.NodeId, priv canvas: ui.Id }
+pub struct Through { priv node: Option<clotho_core.NodeId>, priv label: Option<clotho_core.EdgeId>, priv canvas: ui.Id }
 
 /// What an input changed. Each one covers those before it: `Graph` may come with a new selection.
 @derive(Copy, Eq, Ord, Show)
@@ -80,7 +82,8 @@ priv enum Gesture {
     /// the user lets go, so that canceling has nothing to repair and the program may change the graph in the
     /// meantime.
     Drag { lead: clotho_core.NodeId, nodes: Vec<clotho_core.NodeId>, anchor: clotho_core.Point, by: clotho_core.Point, before: Vec<clotho_core.NodeId>, before_edges: Vec<clotho_core.EdgeId> }
-    Connect { from: clotho_core.Port, kind: clotho_core.HandleKind, at: clotho_core.Point, to: Option<clotho_core.Port>, allowed: bool }
+    /// A new edge that begins at `from`, or the edge `moves`, whose other end the user drags.
+    Connect { from: clotho_core.Port, kind: clotho_core.HandleKind, at: clotho_core.Point, to: Option<clotho_core.Port>, allowed: bool, moves: Option<clotho_core.EdgeId> }
     /// A selection rectangle between the world point `anchor` and the view point `at`.
     Area { anchor: clotho_core.Point, at: clotho_core.Point }
     /// A drag in the minimap, which shows the world through `shown`. Keeps the world point under the
@@ -162,11 +165,40 @@ priv fn content_zoom<N, E>(f: Flow<N, E>) -> f32 {
 
 priv fn in_stretch(held: f32, zoom: f32) -> bool { zoom <= held * STRETCH && zoom * STRETCH >= held }
 
-/// The curve of an edge in view points, or `None` if one of its handles is gone.
-priv fn edge_curve<N, E>(f: Flow<N, E>, e: clotho_core.Edge<E>) -> Option<Curve> {
+/// Where an edge begins and ends in view points, or `None` if one of its handles is gone.
+priv fn ends<N, E>(f: Flow<N, E>, e: clotho_core.Edge<E>) -> Option<(End, End)> {
+    if f.gesture is .Connect { from, kind, at, to, moves: .Some(id), .. } {
+        if id == e.id {
+            let .Some((fixed, free)) = pulled(f, from, at, to) else { return .None }
+            return .Some(if kind == .Source { (fixed, free) } else { (free, fixed) })
+        }
+    }
     let .Some((a, a_side)) = port_at(f, e.from) else { return .None }
     let .Some((b, b_side)) = port_at(f, e.to) else { return .None }
-    .Some(curve(a, a_side, b, b_side, f.editor.viewport.zoom()))
+    .Some((End { at: a, side: a_side }, End { at: b, side: b_side }))
+}
+
+/// The handle `from`, and the end that the user drags: at the handle `to` if there is one near, or at `at`.
+priv fn pulled<N, E>(f: Flow<N, E>, from: clotho_core.Port, at: clotho_core.Point, to: Option<clotho_core.Port>) -> Option<(End, End)> {
+    let .Some((start, side)) = port_at(f, from) else { return .None }
+    let free = End { at, side: opposite(side) }
+    if to is .Some(port) { if port_at(f, port) is .Some((p, s)) { free = End { at: p, side: s } } }
+    .Some((End { at: start, side }, free))
+}
+
+/// The edge whose end the user is moving.
+priv fn moving<N, E>(f: Flow<N, E>) -> Option<clotho_core.EdgeId> {
+    if f.gesture is .Connect { moves, .. } { moves } else { .None }
+}
+
+/// The selected edge at a handle that was added last, with its ends.
+priv fn selected_at<N, E>(f: Flow<N, E>, port: clotho_core.Port) -> Option<(clotho_core.EdgeId, clotho_core.Port, clotho_core.Port)> {
+    let edges = f.editor.edges()
+    for back in 0..edges.len() {
+        let e = edges[edges.len() - 1 - back]
+        if (e.from == port || e.to == port) && f.editor.is_edge_selected(e.id) { return .Some((e.id, e.from, e.to)) }
+    }
+    .None
 }
 
 /// Where a handle shows, and on which side.
@@ -180,10 +212,12 @@ priv fn more(a: Change, b: Change) -> Change { if a < b { b } else { a } }
 
 priv fn step<N: std.Clone, E: std.Clone>(mut f: Flow<N, E>, msg: Msg, link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>) -> Change {
     match msg {
-        .Down { at, add, area, through } => {
+        .Down { at, add, area, edge, through } => {
             let change = cancel(mut f)
-            f.through = if through is .Some(t) { .Some(t.node) } else { .None }
-            let hit = hit(f, at)
+            f.through = through
+            let hit = hit(f, at, edge)
+            // Drawn below the nodes, a label gets a press only where no node is.
+            if through is .Some(t) { if t.node is .None { if t.label is .Some(id) { hit = .Edge { id } } } }
             f.gesture = .Pressed { at, hit, add, area }
             change
         }
@@ -252,7 +286,14 @@ priv fn begin<N, E>(mut f: Flow<N, E>, to: clotho_core.Point) -> Change {
     if distance(at, to) <= CLICK_SLACK { return .Nothing }
     let anchor = f.editor.viewport.to_world(at)
     match hit {
-        .Handle { port, kind } => { f.gesture = .Connect { from: port, kind, at, to: .None, allowed: false }; .Nothing }
+        .Handle { port, kind } => {
+            let start: (clotho_core.Port, clotho_core.HandleKind, Option<clotho_core.EdgeId>) = (port, kind, .None)
+            if selected_at(f, port) is .Some((id, from, to)) {
+                start = if from == port { (to, .Target, .Some(id)) } else { (from, .Source, .Some(id)) }
+            }
+            f.gesture = .Connect { from: start.0, kind: start.1, at, to: .None, allowed: false, moves: start.2 }
+            .Nothing
+        }
         .Node { id } if !f.view_only => {
             let before = f.editor.selected_nodes()
             let before_edges = f.editor.selected_edges()
@@ -272,12 +313,13 @@ priv fn begin<N, E>(mut f: Flow<N, E>, to: clotho_core.Point) -> Change {
 /// Lets the gesture follow the pointer. Cancels it if the program has removed what it is about.
 priv fn follow<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>) -> Change {
     let here = f.editor.viewport.to_world(at)
-    if f.gesture is .Connect { from, kind, .. } {
+    if f.gesture is .Connect { from, kind, moves, .. } {
         if port_at(f, from) is .None { return cancel(mut f) }
+        if moves is .Some(id) { if f.editor.edge(id) is .None { return cancel(mut f) } }
         let wanted: clotho_core.HandleKind = if kind == .Source { .Target } else { .Source }
         let to = drop_target(f, at, wanted)
-        let allowed = if to is .Some(port) { edge_data(f, from, port, kind, link) is .Some(_) } else { false }
-        f.gesture = .Connect { from, kind, at, to, allowed }
+        let allowed = if to is .Some(port) { stays(f, moves, from, port, kind) || edge_data(f, from, port, kind, link) is .Some(_) } else { false }
+        f.gesture = .Connect { from, kind, at, to, allowed, moves }
         return .Nothing
     }
     if f.gesture is .Drag { nodes, .. } {
@@ -307,7 +349,14 @@ priv fn follow<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, link: (clotho_cor
     change
 }
 
-/// Asks whether the edge is possible and what it carries. `at_from` is the kind of the handle the drag began at.
+/// Whether the edge `moves` is back at the handle that the user took it from.
+priv fn stays<N, E>(f: Flow<N, E>, moves: Option<clotho_core.EdgeId>, fixed: clotho_core.Port, ended: clotho_core.Port, kind: clotho_core.HandleKind) -> bool {
+    let .Some(id) = moves else { return false }
+    let .Some(e) = f.editor.edge(id) else { return false }
+    if kind == .Source { e.from == fixed && e.to == ended } else { e.to == fixed && e.from == ended }
+}
+
+/// Asks whether the edge is possible and what it carries. `began_kind` is the kind of the handle `began`.
 priv fn edge_data<N, E>(f: Flow<N, E>, began: clotho_core.Port, ended: clotho_core.Port, began_kind: clotho_core.HandleKind, link: (clotho_core.Node<N>, clotho_core.Handle, clotho_core.Node<N>, clotho_core.Handle) -> Option<E>) -> Option<E> {
     let (from, to) = if began_kind == .Source { (began, ended) } else { (ended, began) }
     f.editor.check_link(from, to) catch { _ => return .None }
@@ -325,10 +374,15 @@ priv fn finish<N, E>(mut f: Flow<N, E>, link: (clotho_core.Node<N>, clotho_core.
     match move done {
         .Idle | .Pan { .. } | .Map { .. } => .Nothing
         .Pressed { hit, add, .. } => click(mut f, hit, add)
-        .Connect { from, kind, to, .. } => {
+        .Connect { from, kind, to, moves, .. } => {
             let .Some(port) = to else { return .Nothing }
+            if stays(f, moves, from, port, kind) { return .Nothing }
             let .Some(data) = edge_data(f, from, port, kind, link) else { return .Nothing }
             let (a, b) = if kind == .Source { (from, port) } else { (port, from) }
+            if moves is .Some(id) {
+                f.editor.reconnect(id, a, b) catch { _ => return .Nothing }
+                return .Graph
+            }
             let _ = f.editor.connect(a, b, move data) catch { _ => return .Nothing }
             .Graph
         }

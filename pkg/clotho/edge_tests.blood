@@ -1,0 +1,346 @@
+/// The scenarios of the spec `edge-looks`, and moving the end of an edge. The program of `canvas_tests`
+/// draws an edge as its data says: one of these numbers.
+namespace clotho
+
+const PLAIN: u32 = 0
+const STRAIGHT: u32 = 1
+const STEP: u32 = 2
+const THROUGH: u32 = 3
+const ARROW: u32 = 4
+const DASHED: u32 = 5
+const FLOWING: u32 = 6
+/// Hides its line and draws a circle in its middle.
+const PAINTED: u32 = 7
+/// Has a label of 40 by 20 with a button of 10 by 10 at its left.
+const LABELED: u32 = 8
+const RED: ui.Color = ui.Color.from_rgb(0xff0000u32, 1.0)
+
+fn edge_look(s: App, e: clotho_core.Edge<u32>) -> EdgeLook {
+    if e.data == STRAIGHT { return EdgeLook { shape: .Straight } }
+    if e.data == STEP { return EdgeLook { shape: .Step, end: .Filled } }
+    if e.data == THROUGH { return EdgeLook { shape: .Through { points: s.way.clone() }, end: .Arrow } }
+    if e.data == ARROW { return EdgeLook { end: .Filled, ink: .Some(RED) } }
+    if e.data == DASHED { return EdgeLook { line: .Dashed } }
+    if e.data == FLOWING { return EdgeLook { flowing: true } }
+    if e.data == PAINTED { return EdgeLook { line: .Hidden } }
+    EdgeLook {}
+}
+
+fn edge_extras(s: App, mut v: ui.View<AppMsg>, e: clotho_core.Edge<u32>) {
+    if e.data == PAINTED {
+        edge_paint(s.a, mut v, AREA, e, edge_look(s, e)) { mut c, path, _time => c.arc(path.at(0.5), 6.0 * path.zoom, 0.0, 6.28, ui.canvas.StrokeStyle.plain(RED)) }
+    }
+    if e.data == LABELED {
+        edge_label(s.a, mut v, AREA, e, edge_look(s, e), .{ w: 40.0, h: 20.0 }, { m => AppMsg.A(m) }) { mut v, e, move look =>
+            v.button_box("cut", "", .Fixed(look.px(10.0)), .Fixed(look.px(10.0)), ui.StyleId.none(), AppMsg.Cut { id: e.id })
+        }
+    }
+}
+
+/// Two nodes with an edge from (150, 80) to (250, `y` + 30).
+fn pair(mut r: Rig, y: f32, look: u32) -> (clotho_core.NodeId, clotho_core.NodeId, clotho_core.EdgeId) fails { clotho_core.BadNode, clotho_core.Rejected } {
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(250.0, y, .Plain)?
+    let e = r.s.a.editor.connect(.{ node: a, handle: OUT }, .{ node: b, handle: IN }, look)?
+    r.frame()
+    (a, b, e)
+}
+
+fn path_of(r: Rig, id: clotho_core.EdgeId) -> Option<EdgePath> {
+    let .Some(e) = r.s.a.editor.edge(id) else { return .None }
+    route(r.s.a, e, edge_look(r.s, e))
+}
+
+fn spot(p: clotho_core.Point, x: f32, y: f32) -> bool { std.f32.abs(p.x - x) < 0.1 && std.f32.abs(p.y - y) < 0.1 }
+
+fn seen(r: Rig, i: u64) -> [u32; 4] { std.simd.u32x4.to_array(r.sh.core.fb.strokes[i].meta) }
+
+fn tint(r: Rig, i: u64) -> (f32, f32, f32) {
+    let c = std.simd.f16x4.to_array(r.sh.core.fb.strokes[i].ink)
+    (c[0].to_f32(), c[1].to_f32(), c[2].to_f32())
+}
+
+test "every edge has the look that the program gives it, in the same frame" {
+    let r = Rig.new()
+    let (_a, _b, e) = pair(mut r, 150.0, PLAIN)?
+    let plain = r.sh.core.fb.strokes.len()
+    let was = seen(r, 0)
+    r.s.a.editor.set_edge_data(e, DASHED)?
+    r.frame()
+    assert r.sh.core.fb.strokes.len() == plain && seen(r, 0) != was
+    // The arrowhead needs three more.
+    r.s.a.editor.set_edge_data(e, ARROW)?
+    r.frame()
+    assert r.sh.core.fb.strokes.len() == plain + 3
+    let red = tint(r, 0)
+    for i in 0..plain + 3 { assert tint(r, i) == red }
+    r.s.a.editor.select_only_edge(e)?
+    r.frame()
+    let marked = tint(r, 0)
+    assert marked != red
+    for i in 0..plain + 3 { assert tint(r, i) == marked }
+}
+
+test "an arrowhead lies outside of its handle and is left out when too small to see" {
+    let r = Rig.new()
+    let (_a, _b, e) = pair(mut r, 150.0, ARROW)?
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    // The handle has a radius of 5 and its center at (250, 180).
+    assert p.heads.len() == 1 && spot(p.heads[0].tip, 245.0, 180.0) && p.heads[0].back == .{ x: -1.0, y: 0.0 }
+    look_at(mut r, 0.0, 0.0, 0.3)
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    assert p.heads.is_empty()
+}
+
+test "steps run sideways, down and sideways again, and also reach a target behind" {
+    let r = Rig.new()
+    let (_a, b, e) = pair(mut r, 250.0, STEP)?
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    assert p.pieces.len() == 5 && p.pieces[1] is .Corner { .. } && p.pieces[3] is .Corner { .. }
+    assert is_line(p.pieces[0], 150.0, 80.0, 192.0, 80.0) && is_line(p.pieces[2], 200.0, 88.0, 200.0, 272.0)
+    assert is_line(p.pieces[4], 208.0, 280.0, 238.0, 280.0)
+    // The vertical part.
+    r.click(200.0, 180.0, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+    r.s.a.editor.move_node(b, .{ x: 60.0, y: 400.0 })?
+    r.frame()
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    let .Line { a: first, b: out } = p.pieces[0] else { assert false; return }
+    let .Line { a: back, b: last } = p.pieces[p.pieces.len() - 1] else { assert false; return }
+    assert out.x > first.x && out.y == first.y && last.x > back.x && last.y == back.y
+}
+
+fn is_line(p: Piece, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+    let .Line { a, b } = p else { return false }
+    spot(a, ax, ay) && spot(b, bx, by)
+}
+
+test "steps join any two sides without a gap and leave and arrive straight" {
+    let all: [clotho_core.Side; 4] = [.Left, .Right, .Top, .Bottom]
+    for i in 0..4u64 {
+        for j in 0..4u64 {
+            for to in [clotho_core.Point { x: 300.0, y: 200.0 }, .{ x: -300.0, y: 200.0 }, .{ x: 30.0, y: -5.0 }, .{ x: -200.0, y: 0.0 }, .{ x: 0.0, y: -200.0 }] {
+                let (a, b) = (End { at: .{ x: 0.0, y: 0.0 }, side: all[i] }, End { at: to, side: all[j] })
+                let p = path(a, b, EdgeLook { shape: .Step }, Vec.new<clotho_core.Point>(), 1.0, false)
+                let at = a.at
+                for x in p.pieces {
+                    let from = piece_at(x, 0.0)
+                    assert spot(from, at.x, at.y)
+                    if x is .Line { a, b } { assert std.f32.abs(a.x - b.x) < 0.01 || std.f32.abs(a.y - b.y) < 0.01 }
+                    at = piece_at(x, 1.0)
+                }
+                assert spot(at, to.x, to.y)
+                let m = measured(move p)
+                let begin = along(m, 1.0 / total(m))
+                let end = along(m, 1.0 - 1.0 / total(m))
+                let (d, e) = (outward(all[i]), outward(all[j]))
+                assert spot(begin, d.x, d.y)
+                assert spot(end, to.x + e.x, to.y + e.y)
+            }
+        }
+    }
+}
+
+fn total(p: EdgePath) -> f32 {
+    let sum: f32 = 0.0
+    for l in p.lens { sum += l }
+    sum
+}
+
+test "a click has to hit the edge as it shows" {
+    let r = Rig.new()
+    let (_a, _b, e) = pair(mut r, 250.0, PLAIN)?
+    // A quarter of the way, a curve is still near the height of its source.
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    let q = along(measured(move p), 0.25)
+    r.click(q.x, q.y, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+    r.click(400.0, 500.0, 0)
+    r.s.a.editor.set_edge_data(e, STRAIGHT)?
+    r.frame()
+    r.click(q.x, q.y, 0)
+    assert selection(r) == (0, 0)
+    r.click(175.0, 130.0, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+}
+
+test "an own path leads over its points, with arrowhead and click" {
+    let r = Rig.new()
+    r.s.way = [.{ x: 200.0, y: 300.0 }, .{ x: 220.0, y: 300.0 }]
+    let (_a, b, e) = pair(mut r, 50.0, THROUGH)?
+    look_at(mut r, 10.0, 20.0, 1.0)
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    assert p.pieces.len() == 3 && is_line(p.pieces[0], 160.0, 100.0, 210.0, 320.0) && is_line(p.pieces[1], 210.0, 320.0, 230.0, 320.0)
+    // Along the last piece, which comes from below.
+    assert p.heads.len() == 1 && p.heads[0].back.y > 0.9
+    r.click(220.0, 320.0, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+    // The ends that the program works with follow a drag at once.
+    r.down(300.0, 120.0, 0)
+    r.to(340.0, 150.0)
+    let .Some(x) = r.s.a.editor.edge(e) else { assert false; return }
+    let .Some((from, to)) = r.s.a.edge_ends(x) else { assert false; return }
+    assert spot(from, 150.0, 80.0) && spot(to, 290.0, 110.0) && r.at(b) == (250.0, 50.0)
+}
+
+test "what cannot be a point of a path is skipped" {
+    let r = Rig.new()
+    r.s.way = [.{ x: std.f32.NAN, y: 0.0 }, .{ x: 200.0, y: 300.0 }, .{ x: std.f32.INFINITY, y: 1.0 }]
+    let (_a, _b, e) = pair(mut r, 50.0, THROUGH)?
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    assert p.pieces.len() == 2
+}
+
+test "an own drawing takes the place of the line, which can still be clicked" {
+    let r = Rig.new()
+    let (_a, _b, e) = pair(mut r, 50.0, PAINTED)?
+    assert r.sh.core.fb.strokes.len() == 1
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    let m = measured(move p).at(0.5)
+    assert close(m.x, 200.0) && close(m.y, 80.0)
+    r.click(180.0, 80.0, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+    // It is not drawn where nobody sees it.
+    look_at(mut r, 2000.0, 0.0, 1.0)
+    assert r.sh.core.fb.strokes.is_empty()
+}
+
+test "a label sits in the middle, follows a drag and selects its edge" {
+    let r = Rig.new()
+    let (_a, b, e) = pair(mut r, 150.0, LABELED)?
+    let key = ui.key("root").child("a").child("label").index(e.to_u64()).child("frame")
+    assert is_at(shown(r, key), 180.0, 120.0, 40.0, 20.0)
+    // Beside its button, where the edge itself is out of reach.
+    r.click(212.0, 122.0, 0)
+    assert r.s.a.editor.is_edge_selected(e) && r.s.cut.is_empty()
+    r.click(400.0, 500.0, 0)
+    r.click(185.0, 125.0, 0)
+    assert selection(r) == (0, 0) && r.s.cut.len() == 1 && r.s.cut[0] == e
+    r.down(300.0, 160.0, 0)
+    r.to(320.0, 220.0)
+    assert is_at(shown(r, key), 190.0, 150.0, 40.0, 20.0)
+    r.up(320.0, 220.0)
+    assert r.at(b) == (270.0, 210.0)
+    look_at(mut r, 0.0, 0.0, 2.0)
+    assert is_at(shown(r, key), 380.0, 300.0, 80.0, 40.0)
+    // A drag on it pans, also beyond the border of the canvas.
+    let was = r.s.a.editor.viewport.to_world(.{ x: 0.0, y: 0.0 })
+    r.drag(450.0, 305.0, 1000.0, 305.0, 0)
+    let now = r.s.a.editor.viewport.to_world(.{ x: 0.0, y: 0.0 })
+    assert close(now.x - was.x, -275.0)
+}
+
+test "a node over a label gets the press" {
+    let r = Rig.new()
+    let (_a, _b, _e) = pair(mut r, 150.0, LABELED)?
+    let above = r.add(140.0, 100.0, .Plain)?
+    // On the button of the label.
+    r.click(185.0, 125.0, 0)
+    assert r.s.cut.is_empty() && r.s.a.editor.is_node_selected(above)
+    // It goes on following when it has left the label behind.
+    r.drag(185.0, 125.0, 205.0, 425.0, 0)
+    assert r.at(above) == (160.0, 400.0)
+    r.click(185.0, 125.0, 0)
+    assert r.s.cut.len() == 1
+}
+
+fn shown(r: Rig, key: ui.Id) -> Option<ui.Rect> {
+    let .Some(b) = r.w.rect_of(key) else { return .None }
+    .Some(ui.Rect { x: b.x - SIDE, ..b })
+}
+
+test "pulses add to the line and keep moving, and nothing else does" {
+    let r = Rig.new()
+    let (_a, _b, e) = pair(mut r, 150.0, PLAIN)?
+    let plain = r.sh.core.fb.strokes.len()
+    assert !r.w.wants_frame_now()
+    r.s.a.editor.set_edge_data(e, FLOWING)?
+    r.frame()
+    // The display goes on, without a frame of the program.
+    assert r.sh.core.fb.strokes.len() > plain && r.w.wants_frame_now() && r.w.pending is .Idle
+}
+
+test "600 edges with arrowheads and pulses are all drawn" {
+    let r = Rig.new()
+    let ids: Vec<clotho_core.NodeId> = []
+    for i in 0..101u32 { ids.push(r.s.a.editor.add_node(.{ x: (i % 10).to_f32() * 50.0, y: (i / 10).to_f32() * 50.0 }, .{ w: 20.0, h: 20.0 }, sides(), Body.Plain)?) }
+    for i in 0..600u64 {
+        let _ = r.s.a.editor.connect(.{ node: ids[i % 100], handle: OUT }, .{ node: ids[(i % 100 + 1 + i / 100) % 101], handle: IN }, ARROW + (i % 2).to_u32() * 2)?
+    }
+    r.frame()
+    assert r.sh.core.fb.strokes.len() >= 300 * 4 + 300 * 2
+    for c in r.w.slab.v.decl.canvases { assert c.dropped == 0 }
+}
+
+// Moving the end of an edge
+
+/// An edge from A to B, selected, and C below B.
+fn three(mut r: Rig) -> (clotho_core.NodeId, clotho_core.EdgeId, clotho_core.NodeId) fails { clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownEdge } {
+    let (a, _b, e) = pair(mut r, 50.0, ARROW)?
+    let c = r.add(250.0, 250.0, .Plain)?
+    r.s.a.editor.select_only_edge(e)?
+    r.frame()
+    (a, e, c)
+}
+
+fn target(r: Rig, id: clotho_core.EdgeId) -> Option<clotho_core.NodeId> {
+    let .Some(e) = r.s.a.editor.edge(id) else { return .None }
+    .Some(e.to.node)
+}
+
+test "the end of a selected edge moves to another handle, as one step" {
+    let r = Rig.new()
+    let (a, e, c) = three(mut r)?
+    r.drag(250.0, 80.0, 250.0, 280.0, 0)
+    let .Some(x) = r.s.a.editor.edge(e) else { assert false; return }
+    assert x.to == .{ node: c, handle: IN } && x.from == .{ node: a, handle: OUT } && x.data == ARROW
+    assert r.s.a.editor.edges().len() == 1 && r.s.changes == [.Graph]
+    // The other end, to C itself, is no edge that could be.
+    r.drag(150.0, 80.0, 350.0, 280.0, 0)
+    assert r.s.changes.len() == 1
+    assert r.s.a.editor.undo() && target(r, e) != .Some(c) && r.s.a.editor.node(c) is .Some(_)
+}
+
+test "letting go elsewhere, at the old handle, or Escape leaves the edge as it was" {
+    let r = Rig.new()
+    let (_a, e, c) = three(mut r)?
+    r.drag(250.0, 80.0, 200.0, 400.0, 0)
+    r.drag(250.0, 80.0, 255.0, 84.0, 0)
+    r.down(250.0, 80.0, 0)
+    r.to(250.0, 280.0)
+    let .Some(p) = path_of(r, e) else { assert false; return }
+    assert p.heads.len() == 1 && spot(p.heads[0].tip, 245.0, 280.0)
+    r.key(ESCAPE, 0)
+    r.up(250.0, 280.0)
+    assert target(r, e) != .Some(c) && r.s.a.editor.edges().len() == 1 && r.s.changes.is_empty()
+    // The last step is still the one before: adding C.
+    assert r.s.a.editor.undo() && r.s.a.editor.node(c) is .None
+}
+
+test "the end of an edge does not go where the program refuses it" {
+    let r = Rig.new()
+    let (_a, e, c) = three(mut r)?
+    r.s.closed = .Some(c)
+    r.down(250.0, 80.0, 0)
+    r.to(251.0, 85.0)
+    let good = seen(r, 0)
+    r.to(250.0, 280.0)
+    assert r.s.a.gesture is .Connect { allowed: false, to: .Some(_), .. } && seen(r, 0) != good
+    r.up(250.0, 280.0)
+    assert target(r, e) != .Some(c) && r.s.changes.is_empty()
+}
+
+test "without a selected edge, a handle starts a new one, and deleting the edge ends its drag" {
+    let r = Rig.new()
+    let (a, e, c) = three(mut r)?
+    r.s.a.editor.clear_selection()
+    r.drag(150.0, 80.0, 250.0, 280.0, 0)
+    assert r.s.a.editor.edges().len() == 2 && target(r, e) != .Some(c)
+    r.s.a.editor.select_only_edge(e)?
+    r.frame()
+    r.down(250.0, 80.0, 0)
+    r.to(230.0, 200.0)
+    r.s.a.editor.remove_edge(e)?
+    r.to(230.0, 210.0)
+    assert !r.s.a.busy() && r.at(a) == (50.0, 50.0)
+}
