@@ -24,7 +24,7 @@ Motivation and scope are in [proposal.md](proposal.md). React Flow has [four bui
 
 ```blood
 clotho.canvas_with(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }, { e =>
-    clotho.EdgeLook { shape: .Step, end: .Filled, ink: if e.data.broken { .Some(t.error) } else { .None } }
+    clotho.EdgeLook { shape: .Step, end: .Filled, ink: if e.data.broken { .Some(t.accent) } else { .None } }
 }) { mut v => … }
 ```
 
