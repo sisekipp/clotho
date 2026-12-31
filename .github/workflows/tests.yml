@@ -61,11 +61,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+      - name: Install the linker for WebAssembly
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lld
       - name: Add both packages to an empty project
         run: bash tests/install.sh "$COMMIT" "$REPOSITORY"
         env:
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+      - name: Install Chromium
+        working-directory: tests/browser
+        run: npm ci && npx playwright install --with-deps --only-shell chromium
+      - name: Use this project in the browser
+        working-directory: tests/browser
+        run: npm run first
 
   window:
     name: Window on Linux
