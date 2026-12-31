@@ -16,6 +16,7 @@ priv fn digest(e: Editor<u64, u64>) -> u64 {
     let h: u64 = 1469598103934665603
     for n in e.nodes {
         h = stir(stir(h, n.id.raw), n.data)
+        h = stir(h, n.options.z.to_i64().to_f32().to_bits().to_u64() * 4 + (if n.options.locked { 1u64 } else { 0u64 }) + (if n.options.hidden { 2u64 } else { 0u64 }))
         for f in [n.at.x, n.at.y, n.size.w, n.size.h] { h = stir(h, f.to_bits().to_u64()) }
         for p in n.handles { h = stir(stir(h, p.id.to_u64()), if p.kind == .Source { 1 } else { 2 }) }
     }
@@ -36,8 +37,11 @@ fn sound(e: Editor<u64, u64>) -> bool {
         if a == b || !has_handle(e.nodes[a].handles, x.from.handle, .Source) || !has_handle(e.nodes[b].handles, x.to.handle, .Target) { return false }
         for j in 0..i { if e.edges[j].from == x.from && e.edges[j].to == x.to { return false } }
     }
-    for id in e.selected_nodes.items_view() { if node_index(e.nodes, id) is .None { return false } }
-    for id in e.selected_edges.items_view() { if edge_index(e.edges, id) is .None { return false } }
+    for id in e.selected_nodes.items_view() { if is_hidden(e, id) { return false } }
+    for id in e.selected_edges.items_view() {
+        let .Some(i) = edge_index(e.edges, id) else { return false }
+        if !shows(e, e.edges[i]) { return false }
+    }
     true
 }
 
@@ -60,7 +64,7 @@ priv fn edit_somehow(mut e: Editor<u64, u64>, mut d: Dice) {
     let a = e.nodes[d.roll(count)].id
     let b = e.nodes[d.roll(count)].id
     let edge = if e.edges.is_empty() { EdgeId { raw: 0 } } else { e.edges[d.roll(e.edges.len())].id }
-    let what = d.roll(17)
+    let what = d.roll(20)
     try {
         if what < 6 {
             let _ = e.connect(Port { node: a, handle: 1 + d.roll(3).to_u32() }, Port { node: b, handle: 1 + d.roll(3).to_u32() }, d.roll(99))?
@@ -73,6 +77,9 @@ priv fn edit_somehow(mut e: Editor<u64, u64>, mut d: Dice) {
         } else if what == 13 { e.remove_edge(edge)?
         } else if what == 16 {
             e.reconnect(edge, Port { node: a, handle: 1 + d.roll(3).to_u32() }, Port { node: b, handle: 1 + d.roll(3).to_u32() })?
+        } else if what == 17 { e.set_options(a, Options { locked: d.roll(2) == 0, hidden: d.roll(2) == 0, z: d.roll(5).to_i32() - 2 })?
+        } else if what == 18 { let _ = e.bring_to_front([a, b])?
+        } else if what == 19 { let _ = e.send_to_back([a, b])?
         } else if what == 14 { e.toggle_node(a)?; e.toggle_edge(edge)?
         } else if d.roll(6) == 0 { let _ = e.remove_selected()
         } else if count < 40 {

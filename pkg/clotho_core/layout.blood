@@ -16,15 +16,17 @@ pub struct Layout {
     pub layer_gap: f32 = 80.0
 }
 
-/// Moves all nodes so that every edge points in the direction of `how`, except where edges form a cycle.
+/// Moves all nodes that are not hidden, also locked ones, so that every edge points in the direction of `how`, except where edges form a cycle.
 /// The top left corner of the graph stays. The whole move is one step for undo, or part of the open
 /// group. Returns false if every node already is in its place.
 pub fn Editor.arrange<N, E>(mut e: Editor<N, E>, how: Layout) -> bool {
     let .Some(old) = e.bounds() else { return false }
-    let spots = arranged(e, how)
+    let shown = [i for i in 0..e.nodes.len() if !e.nodes[i].options.hidden]
+    let spots = arranged(e, shown, how)
     let moves: Vec<(NodeId, Point)> = []
-    for i in 0..e.nodes.len() {
-        let at = Point { x: old.x + spots[i].x, y: old.y + spots[i].y }
+    for k in 0..shown.len() {
+        let i = shown[k]
+        let at = Point { x: old.x + spots[k].x, y: old.y + spots[k].y }
         check_geometry(at, e.nodes[i].size) catch { _ => return false }
         if at != e.nodes[i].at { moves.push((e.nodes[i].id, at)) }
     }
@@ -70,16 +72,16 @@ priv struct Part {
 
 priv fn least(gap: f32) -> f32 { if std.f32.is_finite(gap) && gap > 0.0 { gap } else { 0.0 } }
 
-/// The new place of each node, by index, with the top left corner of the graph at zero.
-priv fn arranged<N, E>(e: Editor<N, E>, how: Layout) -> Vec<Point> {
-    let n = e.nodes.len()
+/// The new place of each node in `shown`, a sorted list of indices, with the top left corner of the graph at zero.
+priv fn arranged<N, E>(e: Editor<N, E>, shown: [u64], how: Layout) -> Vec<Point> {
+    let n = shown.len()
     let gap = least(how.gap)
     let layer_gap = least(how.layer_gap)
-    let arcs = acyclic(n, arcs_of(e, how.direction))
+    let arcs = acyclic(n, arcs_of(e, shown, how.direction))
     let layer = layers_of(n, arcs)
     let (part, parts) = parts_of(n, arcs)
     // `x` runs along the edges and `y` across, whatever the direction. The end turns it.
-    let sizes: Vec<Size> = [if how.direction == .Right { m.size } else { Size { w: m.size.h, h: m.size.w } } for m in e.nodes]
+    let sizes: Vec<Size> = [if how.direction == .Right { e.nodes[i].size } else { Size { w: e.nodes[i].size.h, h: e.nodes[i].size.w } } for i in shown]
     let spots: Vec<Point> = [Point { x: 0.0, y: 0.0 } for _i in 0..n]
     let extent: Vec<Size> = []
     let members: Vec<Vec<u64>> = [[] for _i in 0..parts]
@@ -108,19 +110,21 @@ priv fn to_origin(mut spots: Vec<Point>) {
     for i in 0..spots.len() { spots[i] = Point { x: spots[i].x - low.x, y: spots[i].y - low.y } }
 }
 
-/// From where to where edges lead, by node index, each pair once.
-priv fn arcs_of<N, E>(e: Editor<N, E>, direction: Direction) -> Vec<Arc> {
+/// From where to where edges lead, by place in `shown`, each pair once.
+priv fn arcs_of<N, E>(e: Editor<N, E>, shown: [u64], direction: Direction) -> Vec<Arc> {
     let arcs: Vec<Arc> = []
     let known = Set.new<(u64, u64)>()
     for x in e.edges {
         let .Some(a) = node_index(e.nodes, x.from.node) else { continue }
         let .Some(b) = node_index(e.nodes, x.to.node) else { continue }
-        if a == b || known.contains((a, b)) { continue }
+        if a == b || known.contains((a, b)) || e.nodes[a].options.hidden || e.nodes[b].options.hidden { continue }
         known.insert((a, b))
-        arcs.push(Arc { from: a, to: b, out: spot_of(e.nodes[a], x.from.handle, direction), into: spot_of(e.nodes[b], x.to.handle, direction) })
+        arcs.push(Arc { from: rank_in(shown, a), to: rank_in(shown, b), out: spot_of(e.nodes[a], x.from.handle, direction), into: spot_of(e.nodes[b], x.to.handle, direction) })
     }
     arcs
 }
+
+priv fn rank_in(shown: [u64], i: u64) -> u64 { shown.partition_point({ x => x < i }) }
 
 priv fn spot_of<N>(n: Node<N>, handle: u32, direction: Direction) -> u64 {
     let .Some(h) = n.handle(handle) else { return STEPS / 2 }

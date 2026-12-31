@@ -101,6 +101,7 @@ priv fn check_document<N, E>(mut doc: Document<N, E>, self_links: bool, rule: (N
     for n in doc.nodes {
         check_geometry(n.at, n.size) catch { why => fail BadDocument.Node { id: n.id, why } }
         check_handles(n.handles) catch { why => fail BadDocument.Node { id: n.id, why } }
+        check_options(n.options) catch { why => fail BadDocument.Node { id: n.id, why } }
     }
     let known = Map.new<(Port, Port), EdgeId>()
     for x in doc.edges {

@@ -37,8 +37,9 @@ pub fn Editor.paste_if<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>, by: 
         edges[i].to.node = new_id(old, first, edges[i].to.node)
     }
     e.clear_selection()
-    for n in nodes { let _ = e.selected_nodes.insert(n.id) }
-    for x in edges { let _ = e.selected_edges.insert(x.id) }
+    let hidden = Set.new<NodeId>()
+    for n in nodes { let _ = if n.options.hidden { hidden.insert(n.id) } else { e.selected_nodes.insert(n.id) } }
+    for x in edges { if !hidden.contains(x.from.node) && !hidden.contains(x.to.node) { let _ = e.selected_edges.insert(x.id) } }
     let ops: Vec<Op<N, E>> = [Op<N, E>.PutNodes { nodes: move nodes }]
     if !edges.is_empty() { ops.push(Op<N, E>.PutEdges { edges: move edges }) }
     edit_all(mut e, move ops)
