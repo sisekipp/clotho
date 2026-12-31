@@ -326,7 +326,7 @@ file dialogs on macOS and in the browser.
 | **Size from the content** | Nodes that grow with what is in them. Blood's `ui` [has to report sizes first](openspec/changes/node-options/design.md#7-no-size-from-the-content-yet) | Later |
 | [**Groups**](openspec/changes/groups/proposal.md) | Nodes inside of nodes that move together, dragged in and out | [Done](docs/canvas.md#groups) |
 | [**Accessibility**](openspec/changes/accessibility/proposal.md) | Reach nodes and edges with the keyboard and a screen reader | [Done](docs/canvas.md#keyboard-and-screen-reader) |
-| **First version** | A package to install, automatic tests, a guide, Safari, Firefox, Linux and Windows | Later |
+| [**First version**](openspec/changes/first-version/proposal.md) | A package to install, automatic tests, a guide, Safari, Firefox, Linux and Windows | Planned |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
 prototype has to show that 500 nodes stay smooth, before there is an API to regret.
