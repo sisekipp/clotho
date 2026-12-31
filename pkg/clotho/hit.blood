@@ -24,12 +24,14 @@ priv fn grab_reach(r: clotho_core.Rect, zoom: f32) -> f32 {
     std.f32.max(HANDLE_R * zoom, std.f32.min(std.f32.max(8.0 * zoom, 6.0), std.f32.min(r.w, r.h) * 0.25))
 }
 
-/// The topmost node at `at` wins with its handles, then `edge`, which the canvas has found there.
+/// The topmost node at `at` wins with its handles, then `edge`, which the canvas has found there, and then
+/// the topmost group. Its handles and grips come before edges, because they are drawn above them.
 priv fn hit<N, E>(f: Flow<N, E>, at: clotho_core.Point, edge: Option<clotho_core.EdgeId>) -> Hit {
     let zoom = f.editor.viewport.zoom()
     let dot = clotho_core.Rect { x: at.x, y: at.y, w: 0.0, h: 0.0 }
     let nodes = f.editor.nodes()
     let order = stack(f)
+    let below: Hit = .Nothing
     for back in 0..order.len() {
         let n = nodes[order[order.len() - 1 - back]]
         let r = f.node_rect(n)
@@ -47,9 +49,13 @@ priv fn hit<N, E>(f: Flow<N, E>, at: clotho_core.Point, edge: Option<clotho_core
             if best is .Some(h) { return .Handle { port: .{ node: n.id, handle: h.id }, kind: h.kind } }
         }
         if resizable(f, n) { if grip_at(r, at) is .Some(grip) { return .Grip { id: n.id, grip } } }
-        if r.contains(dot) { return .Node { id: n.id } }
+        if r.contains(dot) {
+            if !is_group(n) { return .Node { id: n.id } }
+            below = .Node { id: n.id }
+            break
+        }
     }
-    if edge is .Some(id) { .Edge { id } } else { .Nothing }
+    if edge is .Some(id) { .Edge { id } } else { below }
 }
 
 /// The nearest handle of this kind within reach of `at`.
@@ -57,7 +63,7 @@ priv fn drop_target<N, E>(f: Flow<N, E>, at: clotho_core.Point, kind: clotho_cor
     let best: Option<clotho_core.Port> = .None
     let least = DROP_REACH
     for n in f.editor.nodes() {
-        if n.options.hidden { continue }
+        if !is_visible(f, n) { continue }
         let r = f.node_rect(n)
         for h in n.handles {
             if h.kind != kind { continue }

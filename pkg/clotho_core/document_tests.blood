@@ -7,12 +7,12 @@ priv enum Kind { Number { text: str }, Sum }
 @derive(std.Json, Copy, Eq, Show)
 priv struct Wire { width: u32 }
 
-/// Two connected nodes, as an earlier version wrote them, before nodes had options. This text never changes: it has
-/// to load for as long as [[FORMAT]] stays.
+/// Two connected nodes, as an earlier version wrote them, before nodes had options
+/// and groups. This text never changes: it has to load for as long as [[FORMAT]] stays.
 priv const V1: str = "{\"format\":1,\"next_id\":5,\"view\":{\"x\":12.5,\"y\":-3.0,\"zoom\":2.0},\"nodes\":[{\"id\":1,\"at\":{\"x\":0.1,\"y\":-20.0},\"size\":{\"w\":100.0,\"h\":40.0},\"handles\":[{\"id\":1,\"kind\":\"Target\",\"side\":\"Left\",\"along\":0.5},{\"id\":2,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.25},{\"id\":3,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.75}],\"data\":{\"Number\":{\"text\":\"a\\\"ü\"}}},{\"id\":2,\"at\":{\"x\":300.0,\"y\":0.0},\"size\":{\"w\":100.0,\"h\":40.0},\"handles\":[{\"id\":1,\"kind\":\"Target\",\"side\":\"Left\",\"along\":0.5},{\"id\":2,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.25},{\"id\":3,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.75}],\"data\":\"Sum\"}],\"edges\":[{\"id\":3,\"from\":{\"node\":1,\"handle\":2},\"to\":{\"node\":2,\"handle\":1},\"data\":{\"width\":7}}]}"
 
-/// What a node gets that says nothing about options.
-priv const PLAIN: str = "{\"locked\":false,\"hidden\":false,\"z\":0,\"resize\":null}"
+/// What a node gets that says nothing about options and groups.
+priv const PLAIN: str = "{\"locked\":false,\"hidden\":false,\"z\":0,\"resize\":null,\"group\":null,\"confined\":false},\"parent\":null"
 
 /// The graph of [[V1]]. A removed node has used up the id 4.
 priv fn example() -> Editor<Kind, Wire> fails { BadNode, Rejected, UnknownNode } {

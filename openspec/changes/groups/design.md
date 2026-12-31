@@ -73,9 +73,15 @@ Copying a group copies what is in it. A copied node whose group is not copied is
 
 ## What was tested
 
-In WebAssembly under Node on Linux, with 500 nodes and 600 edges: a frame while panning takes 6.5 to 7.2 ms (median). If each node gets a pane, it takes 9.3 to 9.8 ms.
+Before building, in WebAssembly under Node on Linux, with 500 nodes and 600 edges: a frame while panning takes 6.5 to 7.2 ms (median). If each node gets a pane, it takes 9.3 to 9.8 ms.
 
-Not tested: everything else in this plan.
+After building: see [Groups](../../../docs/canvas.md#groups).
+
+## Found while building
+
+- The pull at the left or top side of a group must not move its content. `set_rect` changes place and size without it, and the canvas uses it for resizing.
+- Checking every node against all others cost up to 3 ms with groups. The canvas now collects what lies below while it draws, in the order of drawing.
+- Where two groups overlap, the title of the lower one shows through the upper one. To hide it, the canvas would have to draw a box above the edges.
 
 ## Risks / Trade-offs
 

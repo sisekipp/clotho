@@ -2,7 +2,7 @@
 // Run after build.sh: node examples/flow/web/replay.mjs [target/web/surface.wasm]
 import { readFile } from 'node:fs/promises'
 
-const EXPECTED = 3385638949565569890n // REPLAY_DIGEST in replay_tests.blood
+const EXPECTED = 10704261463793667045n // REPLAY_DIGEST in replay_tests.blood
 const TICK = 1, RESIZE = 2, MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7
 const CMD = 1, SHIFT = 2, REPEAT = 16, RIGHT = 1 << 16
 const ARROW_DOWN = 63233
@@ -41,6 +41,13 @@ drag(RIGHT, 300, 270, 300, 270)
 drag(0, 366, 372, 366, 372)
 drag(0, 384, 235, 384, 235)
 drag(0, 80, 412, 80, 412)
+drag(0, 580, 250, 580, 250)
+drag(CMD, 868, 250, 868, 250)
+drag(RIGHT, 868, 250, 868, 250)
+drag(0, 900, 408, 900, 408)
+drag(0, 760, 270, 760, 338)
+drag(0, 868, 318, 1000, 600)
+for (let i = 0; i < 3; i++) step(KEY, CMD, 122, 0)
 point(MOVE, 0, 600, 400)
 point(SCROLL, 0, 0, -60)
 drag(0, 700, 600, 740, 560)
@@ -66,6 +73,13 @@ drag(0, 80, 212, 80, 212)
 drag(0, 80, 472, 80, 472)
 if (e.take_wanted(handle) !== OPEN) throw Error('Open was not pressed')
 e.open_file(handle, file, size)
+drag(0, 80, 285, 80, 285)
+drag(SHIFT, 460, 30, 988, 250)
+drag(RIGHT, 922, 173, 922, 173)
+drag(0, 952, 331, 952, 331)
+drag(0, 80, 285, 80, 285)
+drag(0, 912, 165, 788, 700)
+drag(0, 925, 679, 1068, 300)
 
 const digest = BigInt.asUintN(64, e.state_digest(handle))
 console.log(digest === EXPECTED ? 'ok: both builds end in the same state' : `different end state: ${digest}, expected ${EXPECTED}`)

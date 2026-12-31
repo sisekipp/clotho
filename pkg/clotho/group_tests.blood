@@ -1,0 +1,223 @@
+/// The scenarios of the spec `node-groups`.
+namespace clotho
+
+/// A group of 300 by 200 without handles.
+fn Rig.group(mut r: Rig, x: f32, y: f32, move data: Body) -> clotho_core.NodeId fails { clotho_core.BadNode } {
+    let id = r.s.a.editor.add_node(.{ x, y }, .{ w: 300.0, h: 200.0 }, [], move data)?
+    r.set(id, .{ group: .Some(.{}) })
+    id
+}
+
+fn Rig.put(mut r: Rig, id: clotho_core.NodeId, group: clotho_core.NodeId) {
+    r.s.a.editor.set_parent(id, .Some(group)) catch { _ => {} }
+    r.frame()
+}
+
+fn parent(r: Rig, id: clotho_core.NodeId) -> Option<clotho_core.NodeId> {
+    let .Some(n) = r.s.a.editor.node(id) else { return .None }
+    n.parent
+}
+
+fn marked(r: Rig) -> Option<clotho_core.NodeId> { if landing(r.s.a) is .Some((to, _)) { to } else { .None } }
+
+test "the box of a group lies below edges and nodes, and its content is a strip" {
+    let r = Rig.new()
+    let a = r.add(60.0, 100.0, .Plain)?
+    let b = r.add(240.0, 100.0, .Plain)?
+    let _ = r.link(a, b)?
+    let g = r.group(50.0, 50.0, .Plain)?
+    r.put(a, g)
+    r.put(b, g)
+    assert r.s.a.order() == [g, a, b]
+    let .Some(t) = r.w.rect_of(node_key(g).child("content")) else { assert false; return }
+    assert is_at(.Some(.{ x: t.x - SIDE, ..t }), 50.0, 50.0, 300.0, 28.0)
+    let .Some(box) = r.w.rect_of(ui.key("root").child("a").child("group").index(g.to_u64()).child("box")) else { assert false; return }
+    assert is_at(.Some(.{ x: box.x - SIDE, ..box }), 50.0, 50.0, 300.0, 200.0)
+    // The edge, the free area, the node, then the free area outside.
+    r.click(200.0, 130.0, 0)
+    assert selection(r) == (0, 1)
+    r.click(200.0, 220.0, 0)
+    assert picked(r) == [g]
+    r.click(100.0, 150.0, 0)
+    assert picked(r) == [a]
+    r.click(450.0, 450.0, 0)
+    assert selection(r) == (0, 0)
+}
+
+test "a click in groups in groups selects the innermost one" {
+    let r = Rig.new()
+    // Added first, so it is on top only because it is inside.
+    let inner = r.group(100.0, 100.0, .Plain)?
+    let outer = r.s.a.editor.add_node(.{ x: 50.0, y: 50.0 }, .{ w: 420.0, h: 300.0 }, [], Body.Plain)?
+    r.set(outer, .{ group: .Some(.{}) })
+    r.put(inner, outer)
+    r.click(200.0, 200.0, 0)
+    assert picked(r) == [inner] && r.s.a.order() == [outer, inner]
+    r.click(60.0, 300.0, 0)
+    assert picked(r) == [outer]
+}
+
+test "a node covers the button in a title, and the title works next to it" {
+    let r = Rig.new()
+    let g = r.group(50.0, 50.0, .Button)?
+    let .Some(b) = r.w.rect_of(node_key(g).child("content").child("go")) else { assert false; return }
+    let (x, y) = (b.x - SIDE + 3.0, b.y + b.h * 0.5)
+    r.click(x, y, 0)
+    assert r.s.pressed == [g] && picked(r).is_empty()
+    let a = r.add(x - 50.0, y - 40.0, .Plain)?
+    r.click(x, y, 0)
+    assert r.s.pressed == [g] && picked(r) == [a]
+}
+
+test "a drag with Shift in a group draws a rectangle, and without it moves the group with its content" {
+    let r = Rig.new()
+    let g = r.group(50.0, 50.0, .Plain)?
+    let a = r.add(100.0, 100.0, .Plain)?
+    r.put(a, g)
+    let steps = undos(mut r)
+    r.drag(80.0, 90.0, 220.0, 180.0, SHIFT)
+    assert picked(r) == [a] && r.at(g) == (50.0, 50.0) && undos(mut r) == steps
+    r.down(80.0, 220.0, 0)
+    r.to(90.0, 220.0)
+    r.to(110.0, 230.0)
+    assert is_at(r.drawn(a), 130.0, 110.0, 100.0, 60.0) && is_at(r.drawn(g), 80.0, 60.0, 300.0, 200.0) && marked(r) is .None
+    r.up(110.0, 230.0)
+    assert r.at(g) == (80.0, 60.0) && r.at(a) == (130.0, 110.0) && undos(mut r) == steps + 1 && parent(r, a) == .Some(g)
+}
+
+test "a node goes into the group under the pointer and out again, each as one step" {
+    let r = Rig.new()
+    let g = r.group(150.0, 50.0, .Plain)?
+    let a = r.add(10.0, 300.0, .Plain)?
+    let steps = undos(mut r)
+    r.down(50.0, 345.0, 0)
+    r.to(60.0, 340.0)
+    assert marked(r) is .None
+    r.to(250.0, 200.0)
+    assert marked(r) == .Some(g) && parent(r, a) is .None
+    r.up(250.0, 200.0)
+    assert parent(r, a) == .Some(g) && undos(mut r) == steps + 1 && r.at(a) == (210.0, 155.0)
+    r.key(KEY_Z, CMD)
+    assert parent(r, a) is .None && r.at(a) == (10.0, 300.0)
+    r.s.a.editor.redo()
+    r.frame()
+    // Within the group, nothing is marked.
+    r.down(250.0, 200.0, 0)
+    r.to(260.0, 200.0)
+    assert marked(r) is .None
+    r.to(250.0, 400.0)
+    r.up(250.0, 400.0)
+    assert parent(r, a) is .None && undos(mut r) == steps + 2
+}
+
+test "Escape leaves place and group, and the program can switch the change off" {
+    let r = Rig.new()
+    let g = r.group(150.0, 50.0, .Plain)?
+    let a = r.add(10.0, 300.0, .Plain)?
+    let steps = undos(mut r)
+    r.down(50.0, 345.0, 0)
+    r.to(150.0, 300.0)
+    r.to(250.0, 200.0)
+    assert marked(r) == .Some(g)
+    r.key(ESCAPE, 0)
+    r.up(250.0, 200.0)
+    assert r.at(a) == (10.0, 300.0) && parent(r, a) is .None && undos(mut r) == steps && marked(r) is .None
+    r.s.a.regroup = false
+    r.drag(50.0, 345.0, 250.0, 200.0, 0)
+    assert r.at(a) == (210.0, 155.0) && parent(r, a) is .None
+}
+
+test "a group and a node in it move once, and a group does not go into itself" {
+    let r = Rig.new()
+    let g = r.group(50.0, 50.0, .Plain)?
+    let a = r.add(100.0, 100.0, .Plain)?
+    r.put(a, g)
+    r.click(80.0, 220.0, 0)
+    r.click(150.0, 150.0, CMD)
+    assert picked(r).len() == 2
+    // Both by the node and by the group.
+    r.drag(150.0, 150.0, 180.0, 160.0, 0)
+    assert r.at(g) == (80.0, 60.0) && r.at(a) == (130.0, 110.0) && parent(r, a) == .Some(g) && parent(r, g) is .None
+    r.key(63235, 0)
+    assert r.at(g) == (85.0, 60.0) && r.at(a) == (135.0, 110.0)
+    // The whole group into another one.
+    let h = r.group(150.0, 380.0, .Plain)?
+    r.drag(100.0, 240.0, 200.0, 450.0, 0)
+    assert parent(r, g) == .Some(h) && parent(r, a) == .Some(g)
+}
+
+test "a node that has to stay stops at the border, with the mouse and with keys" {
+    let r = Rig.new()
+    let g = r.group(50.0, 50.0, .Plain)?
+    let a = r.add(100.0, 100.0, .Plain)?
+    r.put(a, g)
+    r.set(a, .{ confined: true, ..free() })
+    r.drag(150.0, 150.0, 450.0, 150.0, 0)
+    assert r.at(a) == (250.0, 100.0) && parent(r, a) == .Some(g)
+    let steps = undos(mut r)
+    r.key(63235, 0)
+    assert r.at(a) == (250.0, 100.0) && undos(mut r) == steps
+    r.key(63234, 0)
+    assert r.at(a) == (245.0, 100.0)
+    // Below the title.
+    r.drag(290.0, 150.0, 290.0, 20.0, 0)
+    assert r.at(a) == (245.0, 78.0)
+    // The right side ends at the border too, and the top at the title.
+    r.drag(345.0, 138.0, 450.0, 400.0, 0)
+    assert r.box(a) == (245.0, 78.0, 105.0, 172.0)
+    // Too large to move at all.
+    r.s.a.editor.resize_node(a, .{ w: 400.0, h: 40.0 })?
+    r.frame()
+    r.drag(300.0, 112.0, 260.0, 112.0, 0)
+    assert r.at(a) == (245.0, 78.0)
+}
+
+test "pulling at a group leaves its content in place" {
+    let r = Rig.new()
+    let g = r.group(50.0, 50.0, .Plain)?
+    let a = r.add(100.0, 100.0, .Plain)?
+    r.put(a, g)
+    r.set(g, .{ group: .Some(.{}), ..free() })
+    r.click(80.0, 220.0, 0)
+    let steps = undos(mut r)
+    r.drag(50.0, 50.0, 20.0, 30.0, 0)
+    assert r.box(g) == (20.0, 30.0, 330.0, 220.0) && r.at(a) == (100.0, 100.0) && undos(mut r) == steps + 1
+}
+
+test "the content of a hidden group is not there for the user" {
+    let r = Rig.new()
+    let g = r.group(50.0, 50.0, .Plain)?
+    let a = r.add(100.0, 100.0, .Plain)?
+    let b = r.add(380.0, 100.0, .Plain)?
+    let _ = r.link(a, b)?
+    r.put(a, g)
+    r.set(g, .{ hidden: true, group: .Some(.{}) })
+    assert r.drawn(a) is .None && r.drawn(g) is .None && r.s.a.order() == [b]
+    r.click(150.0, 150.0, 0)
+    r.click(300.0, 130.0, 0)
+    assert selection(r) == (0, 0)
+}
+
+test "the order of drawing and the comparison of two nodes agree" {
+    let r = Rig.new()
+    let ids: Vec<clotho_core.NodeId> = []
+    for i in 0..24u64 {
+        let id = r.s.a.editor.add_node(.{ x: 0.0, y: 0.0 }, .{ w: 9.0, h: 9.0 }, [], Body.Plain)?
+        r.s.a.editor.set_options(id, .{ z: ((i * 7) % 3).to_i32(), group: if i % 3 != 1 { .Some(.{}) } else { .None } })?
+        ids.push(id)
+    }
+    for i in 0..24u64 { r.s.a.editor.set_parent(ids[i], .Some(ids[(i * 11 + 5) % 24])) catch { _ => {} } }
+    r.s.a.editor.select_node(ids[3])?
+    for lifted in [false, true] {
+        r.s.a.lift_selected = lifted
+        let order = r.s.a.order()
+        assert order.len() == 24
+        for i in 0..24u64 {
+            for j in 0..24u64 {
+                let .Some(a) = r.s.a.editor.node(order[i]) else { return }
+                let .Some(b) = r.s.a.editor.node(order[j]) else { return }
+                assert lies_below(r.s.a, a, b) == (i < j)
+            }
+        }
+    }
+}

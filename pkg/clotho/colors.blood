@@ -9,7 +9,11 @@ pub struct Colors {
     pub grid: ui.Color
     pub edge: ui.Color
     pub handle: ui.Color
-    /// Selected nodes and edges, the selection rectangle, and a connection that letting go would create.
+    /// The area of a group, and its border. Without full opacity, groups in groups are darker.
+    pub group: ui.Color
+    pub group_border: ui.Color
+    /// Selected nodes and edges, the selection rectangle, and a connection that letting go would create
+    /// or the group that it would put nodes into.
     pub selected: ui.Color
     /// Minimap and buttons: behind them, around them, and the signs on the buttons.
     pub panel: ui.Color
@@ -19,5 +23,5 @@ pub struct Colors {
 
 /// The colors that go with a theme of `ui`.
 pub fn Colors.of(t: ui.Theme) -> Colors {
-    Colors { background: t.bg, grid: t.subtle.with_alpha(0.5), edge: t.subtle, handle: t.muted, selected: t.accent, panel: t.surface, panel_border: t.border, sign: t.text }
+    Colors { background: t.bg, grid: t.subtle.with_alpha(0.5), edge: t.subtle, handle: t.muted, group: t.subtle.with_alpha(0.12), group_border: t.border, selected: t.accent, panel: t.surface, panel_border: t.border, sign: t.text }
 }

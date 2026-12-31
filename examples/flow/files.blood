@@ -47,6 +47,7 @@ priv fn reason(why: clotho_core.BadDocument) -> str {
         .Id { id } => "$id is not a valid id."
         .SameId { id } => "the id $id is there twice."
         .Node { id, .. } => "node ${id.to_u64()} is not valid."
+        .Group { id, .. } => "the group of node ${id.to_u64()} is not valid."
         .Edge { id, .. } => "edge ${id.to_u64()} does not fit its nodes."
     }
 }

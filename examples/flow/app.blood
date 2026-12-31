@@ -42,6 +42,9 @@ pub enum Msg {
     /// Puts the selected nodes on top of all others, or below them.
     Front
     Back
+    /// Puts the selected nodes into a new group, or dissolves the selected groups.
+    Group
+    Ungroup
     /// Locks or unlocks a node.
     Lock { id: clotho_core.NodeId }
     Hide { id: clotho_core.NodeId }
@@ -152,7 +155,12 @@ priv fn draw_menu(s: State, mut v: ui.View<Msg>, area: clotho_core.Size, menu: M
 
 priv fn entries(s: State, about: About) -> Vec<(str, Msg)> {
     match about {
-        .Selection => [("Copy", Msg.Flow(.Copy)), ("Cut", Msg.Flow(.Cut)), ("Delete", Msg.Flow(.Delete)), ("Bring to front", Msg.Front), ("Send to back", Msg.Back)]
+        .Selection => {
+            let out: Vec<(str, Msg)> = [("Copy", Msg.Flow(.Copy)), ("Cut", Msg.Flow(.Cut)), ("Delete", Msg.Flow(.Delete)), ("Bring to front", Msg.Front), ("Send to back", Msg.Back)]
+            if !s.flow.editor.selected_nodes().is_empty() { out.push(("Group", Msg.Group)) }
+            if !selected_groups(s).is_empty() { out.push(("Ungroup", Msg.Ungroup)) }
+            out
+        }
         .Nodes { from } => {
             let out: Vec<(str, Msg)> = Vec.new<(str, Msg)>()
             let kinds: Vec<Kind> = [.Number { text: "1" }, .Text { text: "Hello" }, .Sum, .Show]
@@ -163,6 +171,10 @@ priv fn entries(s: State, about: About) -> Vec<(str, Msg)> {
             out
         }
     }
+}
+
+priv fn selected_groups(s: State) -> Vec<clotho_core.NodeId> {
+    [n.id for n in s.flow.editor.nodes() if n.options.group is .Some(_) && s.flow.editor.is_node_selected(n.id)]
 }
 
 /// The first handle of a new node of kind `k` that `from` may be connected with.
@@ -267,6 +279,16 @@ priv fn entry(mut v: ui.View<Msg>, style: ui.StyleId, label: str, move m: Msg) {
 priv fn content(s: State, mut v: ui.View<Msg>, n: clotho_core.Node<Kind>, look: clotho.Look) {
     let t = theme(s)
     let id = n.id
+    if n.data is .Group {
+        // The canvas draws the box of a group, and this is the strip at its top.
+        if look.zoom < 0.3 { return }
+        let small = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(look.px(12.0), ui.FACE_REGULAR), text_trim: .Cap })
+        let name = "Group of ${s.flow.editor.inside(id).len()}"
+        v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(look.px(12.0), 0.0) }) { mut v =>
+            v.text_box("name", if n.options.locked { "$name, locked" } else { name }, .Fill, .Hug, small)
+        }
+        return
+    }
     let card = v.style(ui.Style { bg: .Some(t.surface), border: .Some(t.border), border_w: look.px(1.0), radius: look.px(8.0) })
     v.col("card", ui.Box { style: card, w: .Fill, h: .Fill, gap: look.px(6.0), pad: ui.Insets.xy(look.px(12.0), look.px(9.0)) }) { mut v =>
         // Below this zoom nobody can read it, and leaving it out saves most of the work.
@@ -284,6 +306,7 @@ priv fn content(s: State, mut v: ui.View<Msg>, n: clotho_core.Node<Kind>, look: 
             .Text { text } => v.field("value", "Text", text, spec) { move to => Msg.Rename { id, to: move to } }
             .Sum => v.text_box("sum", "${s.results.get(id) ?? 0}", .Fill, .Hug, large)
             .Show => v.text_box("shown", "${text_of(s.flow.editor, id)}: ${s.results.get(id) ?? 0}", .Fill, .Hug, large)
+            .Group => {}
         }
     }
 }
@@ -309,6 +332,8 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Cut { id } => { if !s.flow.view_only { s.flow.editor.remove_edge(id) catch { _gone => {} } } }
         .Front => { s.menu = .None; if !s.flow.view_only { let _ = s.flow.editor.bring_to_front(s.flow.editor.selected_nodes()) catch { _gone => false } } }
         .Back => { s.menu = .None; if !s.flow.view_only { let _ = s.flow.editor.send_to_back(s.flow.editor.selected_nodes()) catch { _gone => false } } }
+        .Group => { s.menu = .None; if !s.flow.view_only { enclose(mut s) } }
+        .Ungroup => { s.menu = .None; if !s.flow.view_only { dissolve(mut s) } }
         .Lock { id } => {
             if s.flow.editor.node(id) is .Some(n) { change(mut s, id, clotho_core.Options { locked: !n.options.locked, ..n.options }) }
         }
@@ -411,6 +436,20 @@ priv fn show_all(mut s: State) {
     let _ = s.flow.editor.commit()
 }
 
+/// Puts the selected nodes into a new group and selects that.
+priv fn enclose(mut s: State) {
+    let ids = s.flow.editor.selected_nodes()
+    let id = group(mut s.flow.editor, ids) catch { _ => return }
+    s.flow.editor.select_only_node(id) catch { _gone => {} }
+}
+
+/// Removes the selected groups and leaves what is in them, as one step.
+priv fn dissolve(mut s: State) {
+    s.flow.editor.begin() catch { _ => return }
+    for id in selected_groups(s) { s.flow.editor.ungroup(id) catch { _gone => {} } }
+    let _ = s.flow.editor.commit()
+}
+
 priv fn rename(mut s: State, id: clotho_core.NodeId, move to: str) {
     if s.flow.view_only { return }
     let .Some(n) = s.flow.editor.node(id) else { return }
@@ -425,6 +464,7 @@ pub fn State.digest(s: State) -> u64 {
         h = mix(mix(mix(h, n.at.x.to_bits()), n.at.y.to_bits()), if s.flow.editor.is_node_selected(n.id) { 1 } else { 0 })
         h = mix(mix(mix(h, n.size.w.to_bits()), n.size.h.to_bits()), n.options.z.to_f32().to_bits())
         h = mix(h, (if n.options.locked { 1u32 } else { 0u32 }) + (if n.options.hidden { 2u32 } else { 0u32 }))
+        h = mix(mix(h, if n.parent is .Some(p) { p.to_u64().to_u32() } else { 0 }), if n.options.group is .Some(g) { g.title.to_bits() } else { 1 })
         h = mix(h, ((s.results.get(n.id) ?? 0) % 1000003 + 1000003).to_u32())
     }
     for e in s.flow.editor.edges() { h = mix(mix(h, e.from.node.to_u64().to_u32()), e.to.node.to_u64().to_u32()) }

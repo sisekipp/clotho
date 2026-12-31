@@ -2,7 +2,7 @@ namespace flow_example
 
 /// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
 /// Update both when the example or the gestures change.
-pub const REPLAY_DIGEST: u64 = 3385638949565569890
+pub const REPLAY_DIGEST: u64 = 10704261463793667045
 
 /// Where the two buttons are.
 priv const SAVE_Y: f32 = 436.0
@@ -87,6 +87,18 @@ test "the replay ends in the state the browser build must reach" {
     assert r.s.flow.editor.nodes()[1].options.hidden && r.s.flow.editor.nodes()[1].options.z == 1
     r.drag(0, 80.0, 412.0, 80.0, 412.0)
     assert !r.s.flow.editor.nodes()[1].options.hidden && r.s.flow.editor.nodes()[1].at.y == 260.0
+    // Put "Sum" and "Show" into a group with the menu, move it, drag "Show" out of it, and undo all of it.
+    r.drag(0, 580.0, 250.0, 580.0, 250.0)
+    r.drag(1, 868.0, 250.0, 868.0, 250.0)
+    r.drag(RIGHT, 868.0, 250.0, 868.0, 250.0)
+    r.drag(0, 900.0, 408.0, 900.0, 408.0)
+    assert r.s.flow.editor.nodes().len() == 6 && r.s.flow.editor.nodes()[4].parent == .Some(r.s.flow.editor.nodes()[5].id)
+    r.drag(0, 760.0, 270.0, 760.0, 338.0)
+    assert r.s.flow.editor.nodes()[5].at == .{ x: 320.0, y: 220.0 } && r.s.flow.editor.nodes()[2].at.y == 268.0
+    r.drag(0, 868.0, 318.0, 1000.0, 600.0)
+    assert r.s.flow.editor.nodes()[4].parent is .None && r.s.flow.editor.nodes()[2].parent is .Some(_)
+    for _i in 0..3u32 { r.key(1, 122.0) }
+    assert r.s.flow.editor.nodes().len() == 5 && r.s.flow.editor.nodes()[2].at.y == 200.0 && r.s.flow.editor.nodes()[4].parent is .None
     // Zoom, pan, select both numbers with a rectangle, move them, delete, undo.
     r.event(ui.engine.EV_MOVE, 0, 600.0, 400.0)
     r.event(ui.engine.EV_SCROLL, 0, 0.0, -60.0)
@@ -138,6 +150,20 @@ test "the replay ends in the state the browser build must reach" {
     r.s.open_text(text)
     assert r.s.flow.editor.nodes().len() == 15 && r.s.notice == "" && !r.s.flow.editor.can_undo()
     assert r.s.to_text() == text
+    // Arrange the graph, put the first part into a group, and arrange the groups too.
+    r.drag(0, 80.0, 285.0, 80.0, 285.0)
+    r.drag(2, 460.0, 30.0, 988.0, 250.0)
+    assert r.s.flow.editor.selected_nodes().len() == 5
+    r.drag(RIGHT, 922.0, 173.0, 922.0, 173.0)
+    r.drag(0, 952.0, 331.0, 952.0, 331.0)
+    r.drag(0, 80.0, 285.0, 80.0, 285.0)
+    let group = r.s.flow.editor.nodes()[15].id
+    assert r.s.flow.editor.inside(group).len() == 5
+    // One node goes in, and another one out.
+    r.drag(0, 912.0, 165.0, 788.0, 700.0)
+    r.drag(0, 925.0, 679.0, 1068.0, 300.0)
+    assert r.s.flow.editor.nodes()[9].parent == .Some(group) && r.s.flow.editor.nodes()[4].parent is .None
+    assert r.s.flow.editor.inside(group).len() == 5
     assert r.s.digest() == REPLAY_DIGEST
 }
 

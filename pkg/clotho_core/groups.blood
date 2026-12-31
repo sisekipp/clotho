@@ -1,0 +1,163 @@
+/// Nodes inside of nodes.
+namespace clotho_core
+
+/// Puts a node into a group, or with `None` out of all groups. It keeps its place.
+pub fn Editor.set_parent<N, E>(mut e: Editor<N, E>, id: NodeId, parent: Option<NodeId>) fails { UnknownNode, BadParent } {
+    let i = index_of_node(e, id)?
+    if e.nodes[i].parent == parent { return }
+    if parent is .Some(p) {
+        let .Some(at) = node_index(e.nodes, p) else { fail BadParent.Missing { id: p } }
+        if e.nodes[at].options.group is .None { fail BadParent.NotAGroup { id: p } }
+        if p == id || is_in(e, p, id) { fail BadParent.Circle }
+    }
+    edit(mut e, Op<N, E>.SetParent { id, parent })
+}
+
+/// Everything in a group, also in the groups inside it, in the order they were added. Empty if the node is
+/// no group.
+pub fn Editor.inside<N, E>(e: Editor<N, E>, id: NodeId) -> Vec<NodeId> {
+    let .Some(i) = node_index(e.nodes, id) else { return [] }
+    if e.nodes[i].options.group is .None { return [] }
+    [n.id for n in e.nodes if n.parent is .Some(_) && is_in(e, n.id, id)]
+}
+
+/// Puts these nodes into a new group with `data`, which is `margin` larger on every side than they are, plus
+/// its title at the top. If all of them are in one group already, the new one goes in there. Everything is one
+/// step for undo. Fails without nodes.
+pub fn Editor.add_group<N, E>(mut e: Editor<N, E>, ids: [NodeId], margin: f32, group: Group, move data: N) -> NodeId fails { UnknownNode, BadNode } {
+    for id in ids { let _ = index_of_node(e, id)? }
+    let tops = topmost(e, ids)
+    let around: Option<Rect> = .None
+    let z: i32 = -2147483648
+    let parent = if tops.is_empty() { Option<NodeId>.None } else { parent_of(e, tops[0]) }
+    for id in tops {
+        let n = e.nodes[index_of_node(e, id)?]
+        around = .Some(if around is .Some(r) { r.union(n.rect()) } else { n.rect() })
+        z = std.num.max(z, n.options.z)
+        // The innermost group that holds all of them.
+        while parent is .Some(p) { if is_in(e, id, p) { break }; parent = parent_of(e, p) }
+    }
+    let .Some(r) = around else { fail BadNode.Geometry }
+    let options = Options { group: .Some(group), z }
+    check_options(options)?
+    let box = framed(r, margin, group.title)
+    let (at, size) = (Point { x: box.x, y: box.y }, Size { w: box.w, h: box.h })
+    check_geometry(at, size)?
+    let id = NodeId { raw: take_id(mut e) }
+    let ops: Vec<Op<N, E>> = [Op<N, E>.PutNodes { nodes: [Node<N> { id, at, size, handles: [], options, parent, data: move data }] }]
+    for top in tops { ops.push(Op<N, E>.SetParent { id: top, parent: .Some(id) }) }
+    edit_all(mut e, move ops)
+    id
+}
+
+/// Removes a group and its edges, and leaves what is in it. That goes into the next group around it.
+pub fn Editor.ungroup<N, E>(mut e: Editor<N, E>, id: NodeId) fails { UnknownNode } {
+    let _ = index_of_node(e, id)?
+    let own = !e.history.open
+    e.history.open = true
+    move_out(mut e, [id.raw])
+    remove_all(mut e, [id.raw], [])
+    if own { let _ = close_step(mut e) }
+}
+
+/// Gives a group the size of what is in it and shows, with `margin` around it and the title above. Nothing in
+/// it moves. Returns false if nothing is in it, or if it fits already.
+pub fn Editor.fit_group<N, E>(mut e: Editor<N, E>, id: NodeId, margin: f32) -> bool fails { UnknownNode, BadNode } {
+    let i = index_of_node(e, id)?
+    let around: Option<Rect> = .None
+    for n in e.nodes {
+        if n.parent == .Some(id) && shows_node(e, n) { around = .Some(if around is .Some(r) { r.union(n.rect()) } else { n.rect() }) }
+    }
+    let .Some(r) = around else { return false }
+    let box = framed(r, margin, title_of(e.nodes[i]))
+    if box == e.nodes[i].rect() { return false }
+    let (at, size) = (Point { x: box.x, y: box.y }, Size { w: box.w, h: box.h })
+    check_geometry(at, size)?
+    edit(mut e, Op<N, E>.Place { id, at, size })
+    true
+}
+
+/// Those of the nodes that are in no other one of them, sorted and each once.
+pub fn Editor.outermost<N, E>(e: Editor<N, E>, ids: [NodeId]) -> Vec<NodeId> { topmost(e, ids) }
+
+priv fn framed(r: Rect, margin: f32, title: f32) -> Rect { Rect { x: r.x - margin, y: r.y - margin - title, w: r.w + margin * 2.0, h: r.h + margin * 2.0 + title } }
+
+priv fn title_of<N>(n: Node<N>) -> f32 { if n.options.group is .Some(g) { g.title } else { 0.0 } }
+
+priv fn parent_of<N, E>(e: Editor<N, E>, id: NodeId) -> Option<NodeId> {
+    let .Some(i) = node_index(e.nodes, id) else { return .None }
+    e.nodes[i].parent
+}
+
+/// Whether `id` is in the group `group`, at any depth.
+priv fn is_in<N, E>(e: Editor<N, E>, id: NodeId, group: NodeId) -> bool {
+    let up = parent_of(e, id)
+    while up is .Some(p) {
+        if p == group { return true }
+        up = parent_of(e, p)
+    }
+    false
+}
+
+priv fn topmost<N, E>(e: Editor<N, E>, ids: [NodeId]) -> Vec<NodeId> {
+    let all = Set.new<NodeId>()
+    for id in ids { let _ = all.insert(id) }
+    let out: Vec<NodeId> = []
+    for n in e.nodes {
+        if !all.contains(n.id) { continue }
+        let up = n.parent
+        let held = false
+        while up is .Some(p) { if all.contains(p) { held = true; break }; up = parent_of(e, p) }
+        if !held { out.push(n.id) }
+    }
+    out
+}
+
+/// Whether deleting the selection deletes this node: it or a group around it is selected, and no locked node
+/// is in between.
+priv fn is_doomed<N, E>(e: Editor<N, E>, n: Node<N>) -> bool {
+    if n.options.locked { return false }
+    if e.selected_nodes.contains(n.id) { return true }
+    let up = n.parent
+    while up is .Some(id) {
+        let .Some(i) = node_index(e.nodes, id) else { return false }
+        if e.nodes[i].options.locked { return false }
+        if e.selected_nodes.contains(id) { return true }
+        up = e.nodes[i].parent
+    }
+    false
+}
+
+/// Moves nodes out of the groups `gone`, a sorted list, into the next one around them that stays.
+priv fn move_out<N, E>(mut e: Editor<N, E>, gone: [u64]) {
+    let ops: Vec<Op<N, E>> = []
+    for n in e.nodes {
+        let .Some(first) = n.parent else { continue }
+        if !holds(gone, first.raw) || holds(gone, n.id.raw) { continue }
+        let up: Option<NodeId> = n.parent
+        while up is .Some(p) { if !holds(gone, p.raw) { break }; up = parent_of(e, p) }
+        ops.push(Op<N, E>.SetParent { id: n.id, parent: up })
+    }
+    if !ops.is_empty() { edit_all(mut e, move ops) }
+}
+
+/// Checks that the parents of a sorted list of nodes make a tree.
+priv fn check_parents<N>(nodes: [Node<N>]) fails { BadDocument } {
+    // 0 not looked at yet, 1 on the way up from the current node, 2 fine.
+    let state: Vec<u8> = [0u8 for _n in nodes]
+    for i in 0..nodes.len() {
+        let way: Vec<u64> = []
+        let at = i
+        loop {
+            if state[at] == 2 { break }
+            if state[at] == 1 { fail BadDocument.Group { id: nodes[at].id, why: .Circle } }
+            state[at] = 1
+            way.push(at)
+            let .Some(p) = nodes[at].parent else { break }
+            let .Some(next) = node_index(nodes, p) else { fail BadDocument.Group { id: nodes[at].id, why: .Missing { id: p } } }
+            if nodes[next].options.group is .None { fail BadDocument.Group { id: nodes[at].id, why: .NotAGroup { id: p } } }
+            at = next
+        }
+        for k in way { state[k] = 2 }
+    }
+}

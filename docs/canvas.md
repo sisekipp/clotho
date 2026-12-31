@@ -163,6 +163,30 @@ Worth knowing:
 - A pasted copy has the options of the original, so the copy of a locked node is locked.
 - An earlier version of Clotho ignores the options, so it shows hidden nodes.
 
+## Groups
+
+Added with the change [groups](../openspec/changes/groups/proposal.md).
+
+Tested: groups in the [core](../pkg/clotho_core/groups_tests.blood), also among 10,000 random edits with undo and redo and in 150 random graphs with nested groups that get arranged, and on the [canvas](../pkg/clotho/group_tests.blood): boxes and titles, clicks, dragging in and out, nodes that have to stay, resizing. Documents from before this change load. The replay makes groups, moves them, drags nodes in and out and arranges the graph, and both builds end in the same state. The same works in Chromium on Linux with real input events.
+
+500 nodes and 600 edges, in WebAssembly under Node on Linux, the builds taking turns. Median and 95th percentile:
+
+| | Before | Now | Now, with the nodes in 25 groups |
+|---|---|---|---|
+| Pan | 6.7 / 11.0 ms | 6.1 / 10.3 ms | 7.4 / 12.3 ms |
+| Drag a node | 6.0 / 8.4 ms | 5.3 / 7.0 ms | 6.6 / 8.9 ms |
+
+It got faster without groups because the canvas now finds out in one go which nodes lie on others.
+
+Not tested: all of it by hand on the Mac, and the frame rate there.
+
+Worth knowing:
+
+- Where two groups overlap, the title of the lower one shows through the upper one. The canvas draws all boxes before the edges, and the program draws the titles after them.
+- A group does not grow when a node is dragged to its border. `fit_group` adapts it.
+- Dragging a node that sticks out of its group takes it out if the pointer is outside.
+- An earlier version of Clotho ignores groups, so it shows them as ordinary nodes.
+
 ## What was tested
 
 | What | How |

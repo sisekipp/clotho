@@ -93,16 +93,18 @@ priv const FAR: f32 = 4.0
 
 /// Moves the selected nodes by `x` and `y` steps. While a key repeats, all of it is one step for undo.
 priv fn nudge<N, E>(mut f: Flow<N, E>, x: f32, y: f32, repeat: bool) -> Change {
-    let ids = movable(f)
+    let ids = f.editor.outermost(movable(f))
     if locked(f) || ids.is_empty() { return .Nothing }
     let step = NUDGE
     if grid_of(f) is .Some(g) { if g.snap { step = g.gap } }
+    let by = within(f, ids, .{ x: x * step, y: y * step })
+    if by.x == 0.0 && by.y == 0.0 { return .Nothing }
     // Inside a group of the program, it becomes part of that group.
     let own = !f.editor.in_group()
     if own { if !(repeat && f.nudged && f.editor.resume()) { f.editor.begin() catch { _ => {} } } }
     for id in ids {
         let .Some(n) = f.editor.node(id) else { continue }
-        f.editor.move_node(id, .{ x: n.at.x + x * step, y: n.at.y + y * step }) catch { _ => {} }
+        f.editor.move_node(id, .{ x: n.at.x + by.x, y: n.at.y + by.y }) catch { _ => {} }
     }
     if own { let _ = f.editor.commit() }
     f.nudged = true

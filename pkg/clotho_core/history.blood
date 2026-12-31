@@ -10,6 +10,7 @@ priv enum Op<N, E> {
     Place { id: NodeId, at: Point, size: Size }
     SetHandles { id: NodeId, handles: Vec<Handle> }
     SetOptions { id: NodeId, options: Options }
+    SetParent { id: NodeId, parent: Option<NodeId> }
     SetNodeData { id: NodeId, data: N }
     SetEdgeData { id: EdgeId, data: E }
     SetEnds { id: EdgeId, from: Port, to: Port }
@@ -172,14 +173,21 @@ priv fn run<N, E>(mut e: Editor<N, E>, move op: Op<N, E>) -> Op<N, E> {
             let i = first_from(e.nodes, id.raw, { n => n.id.raw })
             let back = Op<N, E>.SetOptions { id, options: e.nodes[i].options }
             e.nodes[i].options = options
-            if options.hidden { deselect(mut e, id) }
+            if options.hidden { deselect_hidden(mut e) }
+            back
+        }
+        .SetParent { id, parent } => {
+            let i = first_from(e.nodes, id.raw, { n => n.id.raw })
+            let back = Op<N, E>.SetParent { id, parent: e.nodes[i].parent }
+            e.nodes[i].parent = parent
+            deselect_hidden(mut e)
             back
         }
         .SetNodeData { id, data } => {
             // `std.mem.replace` does not take every `N`, so take the node apart instead.
             let i = first_from(e.nodes, id.raw, { n => n.id.raw })
-            let Node { id: _, at, size, handles, options, data: was } = e.nodes.remove(i) catch { std.NotFound { .. } => return Op<N, E>.SetNodeData { id, data: move data } }
-            e.nodes.insert(i, Node<N> { id, at, size, handles: move handles, options, data: move data }) ?? ()
+            let Node { id: _, at, size, handles, options, parent, data: was } = e.nodes.remove(i) catch { std.NotFound { .. } => return Op<N, E>.SetNodeData { id, data: move data } }
+            e.nodes.insert(i, Node<N> { id, at, size, handles: move handles, options, parent, data: move data }) ?? ()
             Op<N, E>.SetNodeData { id, data: move was }
         }
         .SetEdgeData { id, data } => {
@@ -193,7 +201,7 @@ priv fn run<N, E>(mut e: Editor<N, E>, move op: Op<N, E>) -> Op<N, E> {
             let back = Op<N, E>.SetEnds { id, from: e.edges[i].from, to: e.edges[i].to }
             e.edges[i].from = from
             e.edges[i].to = to
-            if !shows(e, e.edges[i]) { let _ = e.selected_edges.remove(id) }
+            deselect_hidden(mut e)
             back
         }
     }
