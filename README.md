@@ -308,7 +308,7 @@ file dialogs on macOS and in the browser.
 | [**Nodes**](openspec/changes/node-options/proposal.md) | Resize with the mouse, toolbar, lock or hide single nodes, bring to front | [Done](docs/canvas.md#nodes) |
 | **Size from the content** | Nodes that grow with what is in them. Blood's `ui` [has to report sizes first](openspec/changes/node-options/design.md#7-no-size-from-the-content-yet) | Later |
 | [**Groups**](openspec/changes/groups/proposal.md) | Nodes inside of nodes that move together, dragged in and out | [Done](docs/canvas.md#groups) |
-| **Accessibility** | Reach nodes and edges with the keyboard and a screen reader | Later |
+| [**Accessibility**](openspec/changes/accessibility/proposal.md) | Reach nodes and edges with the keyboard and a screen reader | Planned |
 | **First version** | A package to install, automatic tests, a guide, Safari, Firefox, Linux and Windows | Later |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A
