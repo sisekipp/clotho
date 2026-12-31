@@ -1,0 +1,78 @@
+namespace guide_example
+
+struct Task { name: str, done: bool }
+
+struct State { flow: clotho.Flow<Task, ()> }
+
+enum Msg {
+    Flow(clotho.Msg)
+    Rename { id: clotho_core.NodeId, to: str }
+    Toggle { id: clotho_core.NodeId }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let area = clotho_core.Size { w: v.width(), h: v.height() }
+    clotho.canvas(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }) { mut v =>
+        clotho.nodes(s.flow, mut v, area, { m => Msg.Flow(m) }) { mut v, n, move look => card(mut v, n, look) }
+        clotho.minimap(s.flow, mut v, area, .BottomRight, { m => Msg.Flow(m) })
+        clotho.controls(s.flow, mut v, area, .BottomLeft, { m => Msg.Flow(m) })
+    }
+}
+
+fn card(mut v: ui.View<Msg>, n: clotho_core.Node<Task>, look: clotho.Look) {
+    let t = ui.Theme.dark()
+    let id = n.id
+    let ink = if n.data.done { t.muted } else { t.text }
+    let paper = v.style(ui.Style { bg: .Some(t.surface), radius: look.px(8.0), pad: ui.Insets.all(look.px(12.0)) })
+    let text = v.style(ui.Style { font: ui.Font.sized(look.px(14.0), ui.FACE_REGULAR) })
+    let knob = v.style(ui.Style { bg: .Some(t.border), color: .Some(ink), radius: look.px(6.0), font: ui.Font.sized(look.px(12.0), ui.FACE_REGULAR), text_align: .Some(.Center), text_trim: .Cap, pad: ui.Insets.all(0.0) })
+    v.row("card", ui.Box { style: paper, w: .Fill, h: .Fill, gap: look.px(8.0) }) { mut v =>
+        v.field("name", "Name", n.data.name, ui.FieldSpec { h: .Fixed(look.px(32.0)), style: text }) { move to => Msg.Rename { id, to: move to } }
+        v.button_box("done", if n.data.done { "Done" } else { "To do" }, .Fixed(look.px(52.0)), .Fixed(look.px(32.0)), knob, Msg.Toggle { id })
+    }
+}
+
+fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        .Flow(m) => {
+            // What is done waits for nothing, so no new edge may end there.
+            let _ = s.flow.update(m, mut cmds, { m => Msg.Flow(m) }) { _from, _source, to, _target => if to.data.done { .None } else { .Some(()) } }
+            if s.flow.take_event() is .Some(.DoubleClick { on: .Empty, at }) {
+                add(mut s, "new", s.flow.editor.viewport.to_world(at)) catch { _ => {} }
+            }
+        }
+        .Rename { id, to } => change(mut s, id) { mut task => task.name = move to }
+        .Toggle { id } => change(mut s, id) { mut task => task.done = !task.done }
+    }
+    s.flow.name_nodes({ n => n.data.name.clone() })
+    cmds
+}
+
+/// Changes the data of a node, as one step to undo.
+@inline
+fn change(mut s: State, id: clotho_core.NodeId, edit: |mut Task| -> ()) {
+    let .Some(n) = s.flow.editor.node(id) else { return }
+    let task = Task { name: n.data.name.clone(), done: n.data.done }
+    edit(mut task)
+    s.flow.editor.set_node_data(id, move task) catch { _gone => {} }
+}
+
+fn add(mut s: State, name: str, at: clotho_core.Point) fails { clotho_core.BadNode } {
+    let _ = s.flow.editor.add_node(at, .{ w: 220.0, h: 56.0 }, [
+        .{ id: 1, kind: .Target, side: .Left }
+        .{ id: 2, kind: .Source, side: .Right }
+    ], Task { name: name.clone(), done: false })?
+}
+
+fn State.new() -> State fails { clotho_core.BadNode } {
+    let s = State { flow: clotho.Flow.new<Task, ()>(ui.Theme.dark()) }
+    add(mut s, "spin", .{ x: 80.0, y: 160.0 })?
+    add(mut s, "weave", .{ x: 420.0, y: 160.0 })?
+    s.flow.name_nodes({ n => n.data.name.clone() })
+    s
+}
+
+pub fn main() -> u8 {
+    let s = State.new() catch { _ => return 1u8 }
+    provide { ui.WindowHost } { ui.run("Hello Clotho", 800.0, 480.0, move s, draw, on) }
+}

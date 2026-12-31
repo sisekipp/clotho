@@ -1,6 +1,7 @@
 /// A node canvas for `ui`: draws a graph from `clotho_core` and lets people edit it with mouse and keyboard.
 Package {
     name: "clotho"
+    version: "0.1.0"
     caps: []
     test_caps: [.Stdio]
     deps: [

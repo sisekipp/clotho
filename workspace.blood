@@ -1,5 +1,5 @@
 /// Clotho workspace. The compiler is pinned: Blood makes no compatibility promise before 1.0.
 Workspace {
-    members: ["pkg/clotho_core", "pkg/clotho", "examples/core", "examples/core/cli", "examples/core/web", "examples/hello", "examples/snippets", "examples/flow", "examples/flow/desktop", "examples/flow/web"]
+    members: ["pkg/clotho_core", "pkg/clotho", "examples/core", "examples/core/cli", "examples/core/web", "examples/hello", "examples/guide", "examples/snippets", "examples/flow", "examples/flow/desktop", "examples/flow/web"]
     toolchain: "0.0.28"
 }
