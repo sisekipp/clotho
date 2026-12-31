@@ -1,0 +1,136 @@
+/// The code samples of the README, line by line. tools/check-snippets.mjs compares them.
+namespace snippets_example
+
+@derive(std.Json)
+struct Task { name: str }
+
+@derive(std.Json)
+struct Wire { name: str, broken: bool, busy: bool }
+
+struct State { flow: clotho.Flow<str, Wire>, said: str }
+
+enum Msg {
+    Flow(clotho.Msg)
+    Remove { id: clotho_core.NodeId }
+}
+
+fn look_of(e: clotho_core.Edge<Wire>) -> clotho.EdgeLook {
+    if e.data.broken { return clotho.EdgeLook { shape: .Step, end: .Arrow, line: .Dashed, ink: .Some(ui.Theme.dark().accent) } }
+    clotho.EdgeLook { end: .Filled, flowing: e.data.busy }
+}
+
+fn draw_edges(s: State, mut v: ui.View<Msg>, area: clotho_core.Size) {
+    clotho.canvas_with(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }, { e => look_of(e) }) { mut v =>
+        // Before the nodes, so that these lie on top.
+        for e in s.flow.editor.edges() {
+            clotho.edge_label(s.flow, mut v, area, e, look_of(e), .{ w: 60.0, h: 20.0 }, { m => Msg.Flow(m) }) { mut v, e, move look =>
+                let text = v.style(ui.Style { font: ui.Font.sized(look.px(11.0), ui.FACE_REGULAR) })
+                v.text_box("name", e.data.name, .Fill, .Fill, text)
+            }
+        }
+        // … the nodes, as before
+    }
+}
+
+fn draw_beads(s: State, mut v: ui.View<Msg>, area: clotho_core.Size, e: clotho_core.Edge<Wire>) {
+    clotho.edge_paint(s.flow, mut v, area, e, look_of(e)) { mut c, path, _time =>
+        for i in 0..10u32 { c.arc(path.at((i.to_f32() + 0.5) / 10.0), 3.0 * path.zoom, 0.0, 6.28, ui.canvas.StrokeStyle.plain(s.flow.colors.edge)) }
+    }
+}
+
+fn draw_around(s: State, mut v: ui.View<Msg>, area: clotho_core.Size, id: clotho_core.NodeId) {
+    clotho.toolbar(s.flow, mut v, area, id, .Top) { mut v =>
+        v.button("remove", "Remove", Msg.Remove { id })
+    }
+    clotho.minimap(s.flow, mut v, area, .BottomRight, { m => Msg.Flow(m) })
+    clotho.controls(s.flow, mut v, area, .BottomLeft, { m => Msg.Flow(m) })
+}
+
+fn set_options(mut s: State, id: clotho_core.NodeId) fails { clotho_core.UnknownNode, clotho_core.BadNode } {
+    s.flow.editor.set_options(id, clotho_core.Options { locked: true })?    // the user cannot move, resize or delete it
+    s.flow.editor.set_options(id, clotho_core.Options { hidden: true })?    // it and its edges do not show
+    s.flow.editor.set_options(id, clotho_core.Options {                     // the user can pull at its corners and sides
+        resize: .Some(clotho_core.Limits { min: .{ w: 120.0, h: 60.0 } })
+    })?
+    let _ = s.flow.editor.bring_to_front([id])?                             // or send_to_back
+}
+
+fn use_groups(mut s: State, ids: Vec<clotho_core.NodeId>, other: clotho_core.NodeId) fails { clotho_core.UnknownNode, clotho_core.BadNode, clotho_core.BadParent } {
+    let id = s.flow.editor.add_group(ids, 20.0, clotho_core.Group { title: 28.0 }, "My group")?   // around these nodes, 20 from them
+    s.flow.editor.set_parent(other, .Some(id))?                             // one more goes in, and `.None` takes it out
+    s.flow.editor.set_options(other, clotho_core.Options { confined: true })?    // the user cannot move it out
+    let _ = s.flow.editor.fit_group(id, 20.0)?                              // as large as its content again
+    s.flow.editor.ungroup(id)?                                              // removes the group, not what is in it
+}
+
+fn open_menu(mut _s: State, _on: clotho.On, _at: clotho_core.Point) {}
+fn add_node(mut _s: State, _at: clotho_core.Point) {}
+fn offer_nodes(mut _s: State, _from: clotho_core.Port, _at: clotho_core.Point) {}
+
+fn on_event(mut s: State) {
+    match s.flow.take_event() {
+        // `on` is a node, an edge, a handle or empty space. The node or edge is selected by now.
+        .Some(.RightClick { on, at }) => open_menu(mut s, on, at)
+        .Some(.DoubleClick { on: .Empty, at }) => add_node(mut s, s.flow.editor.viewport.to_world(at))
+        .Some(.Dropped { from, at }) => offer_nodes(mut s, from, at)
+        _ => {}
+    }
+}
+
+fn choose_input(mut s: State) {
+    s.flow.hovering = true     // then s.flow.hovered() tells what is under the pointer
+    s.flow.wheel = .Pan        // Cmd or Ctrl with the wheel zooms
+    s.flow.edge_pan = false    // the view stays when someone holds a node at the border
+    s.flow.keys = clotho.Keys { delete: [ui.keys(.Char { ch: 'x' }, ui.Mods {})], select_all: [], ..clotho.Keys.standard() }
+    s.flow.grid = .Some(clotho.Grid {})
+}
+
+fn for_screen_readers(mut s: State) {
+    s.flow.name_nodes({ n => n.data.clone() })                               // an edge is then "Edge from spin to weave"
+    if s.flow.take_announcement() is .Some(text) { s.said = move text }      // "Moved to 120, 40", after `update`
+    s.flow.words = clotho.Words { canvas: "Leinwand", node: "Knoten {id}", ..clotho.Words.english() }
+    s.flow.focusable = false                                                 // as if nodes were not there for the keyboard
+}
+
+fn arrange(mut s: State) {
+    let _ = s.flow.editor.arrange(clotho_core.Layout { direction: .Right, gap: 40.0, layer_gap: 80.0 })
+}
+
+fn copy(mut s: State) -> Vec<clotho_core.NodeId> fails { clotho_core.BadDocument } {
+    let part = s.flow.editor.copy_selected()
+    let ids = s.flow.editor.paste(move part, .{ x: 20.0, y: 20.0 })?
+    ids
+}
+
+struct Plan { flow: clotho.Flow<Task, Wire> }
+
+fn save_and_load(mut s: Plan) fails { std.json.Bad, clotho_core.NewerFormat, clotho_core.BadDocument } {
+    let text = std.json.encode(s.flow.editor.save())
+    s.flow.load(clotho_core.read_document<Task, Wire>(text)?)?
+}
+
+fn load_older(mut s: Plan, text: str) fails { std.json.Bad, clotho_core.NewerFormat, clotho_core.BadDocument } {
+    let doc = clotho_core.read_document<Task, Wire>(text)?
+    for i in 0..doc.nodes.len() { doc.nodes[i].size.w = 160.0 }
+    s.flow.load(move doc)?
+}
+
+const IN: u32 = 1
+const OUT: u32 = 2
+
+fn add(mut e: clotho_core.Editor<Task, ()>, name: str, x: f32) -> clotho_core.NodeId fails { clotho_core.BadNode } {
+    let handles: Vec<clotho_core.Handle> = [
+        clotho_core.Handle { id: IN, kind: .Target, side: .Left }
+        clotho_core.Handle { id: OUT, kind: .Source, side: .Right }
+    ]
+    e.add_node(.{ x, y: 0.0 }, .{ w: 120.0, h: 40.0 }, move handles, Task { name: name.clone() })?
+}
+
+fn use_core() fails { clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownNode } {
+    let e = clotho_core.Editor.new<Task, ()>()
+    let load = add(mut e, "load", 0.0)?
+    let clean = add(mut e, "clean", 200.0)?
+    let _ = e.connect(.{ node: load, handle: OUT }, .{ node: clean, handle: IN }, ())?
+    e.remove_node(clean)?
+    let _ = e.undo()
+}

@@ -1,0 +1,10 @@
+/// The code from the README that is not in another example, so that it is known to compile.
+Package {
+    name: "snippets_example"
+    caps: []
+    deps: [
+        Dep { name: "clotho" }
+        Dep { name: "clotho_core" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

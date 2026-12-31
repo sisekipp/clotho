@@ -244,3 +244,14 @@ test "a group can have the focus, below its edges and nodes" {
     r.click(100.0, 100.0, 0)
     assert r.s.a.editor.selected_nodes() == [a]
 }
+
+test "a toolbar has the name of its node" {
+    let r = Rig.named()
+    let (a, _b, _c, _e) = trio(mut r)?
+    r.s.tools = .Some((a, .Bottom))
+    r.frame()
+    assert r.names().contains("Tools for Box 1")
+    r.s.a.words.tools = "Werkzeuge: {node}"
+    r.frame()
+    assert r.names().contains("Werkzeuge: Box 1")
+}
