@@ -45,7 +45,7 @@ test('drag, connect, select, delete, rename and zoom', { timeout: 60_000 }, asyn
   await app.keyboard.type('dle')
   await until('the new name', async () => (await app.fields())[0] === 'spindle')
 
-  await app.mouse.move(600, 400)
+  await app.mouse.move(350, 150)
   await app.mouse.wheel(0, -100)
   await until('zoomed', async () => (await node(app, 1)).w > start.w)
   assert.deepEqual(app.errors, [])

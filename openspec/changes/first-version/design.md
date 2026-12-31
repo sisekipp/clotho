@@ -57,7 +57,7 @@ The update to 0.0.28 comes first and as a pull request of its own. Normally it w
 
 `app.js` adds what Blood's host leaves out, such as modifier keys, touch and shortcuts. About a third of it belongs to the example: files, measuring, and the text size of its fields. The rest moves to `pkg/clotho/web/clotho.js`, next to `bands.js`. It takes an element and options, such as additional shortcuts and the proportions of text fields, and the example uses it like everybody else.
 
-Blood has no way to deliver JavaScript with a package. The guide therefore contains a script that fetches Clotho's files and those of Blood's host, for exactly the versions in use.
+Blood has no way to deliver JavaScript with a package. The script `web.sh` therefore fetches Clotho's files and those of Blood's host, for exactly the versions in use. `web.sh new` also writes the 150 lines of Blood with which a page calls the program. They are the same for every program except for its name, and Blood cannot export them from a library. Desktop and browser are built from the same package.
 
 Alternative: *point to the example.* Then everybody copies 300 lines, has to find out which of them matter, and misses later fixes.
 

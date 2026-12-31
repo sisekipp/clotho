@@ -32,7 +32,11 @@ jobs:
           OPENSPEC_TELEMETRY: 0
 
   browser:
-    name: Browser
+    name: Browser (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit] # webkit is what Safari is made of
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -45,12 +49,14 @@ jobs:
       - run: bash examples/flow/web/build.sh
       - name: Same end state as in the native build
         run: node examples/flow/web/replay.mjs
-      - name: Install Chromium
+      - name: Install the browser
         working-directory: tests/browser
-        run: npm ci && npx playwright install --with-deps --only-shell chromium
+        run: npm ci && npx playwright install --with-deps ${{ matrix.browser }}
       - name: Use the example with mouse, keyboard and fingers
         working-directory: tests/browser
         run: npm test
+        env:
+          BROWSER: ${{ matrix.browser }}
 
   install:
     name: Install
