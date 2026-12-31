@@ -2,7 +2,7 @@ namespace flow_example
 
 /// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
 /// Update both when the example or the gestures change.
-pub const REPLAY_DIGEST: u64 = 3367190876038542606
+pub const REPLAY_DIGEST: u64 = 3385638949565569890
 
 /// Where the two buttons are.
 priv const SAVE_Y: f32 = 436.0
@@ -71,6 +71,22 @@ test "the replay ends in the state the browser build must reach" {
     assert r.s.flow.editor.nodes().len() == 6 && r.s.flow.editor.edges().len() == 6 && r.s.menu is .None
     r.key(1, 122.0)
     assert r.s.flow.editor.nodes().len() == 5 && r.s.flow.editor.edges().len() == 5
+    // Make the second number wider at its right side, lock it with its toolbar, pan with it, and unlock it.
+    r.drag(0, 300.0, 270.0, 300.0, 270.0)
+    r.drag(0, 418.0, 325.0, 478.0, 325.0)
+    assert r.s.flow.editor.nodes()[1].size.w == 260.0
+    r.drag(0, 338.0, 235.0, 338.0, 235.0)
+    r.drag(0, 300.0, 270.0, 320.0, 290.0)
+    assert r.s.flow.editor.nodes()[1].options.locked && r.s.flow.editor.viewport.offset().x == 20.0
+    r.drag(0, 320.0, 290.0, 300.0, 270.0)
+    r.drag(0, 338.0, 235.0, 338.0, 235.0)
+    // Bring it to the front with the menu, hide it, and show it again with the sidebar.
+    r.drag(RIGHT, 300.0, 270.0, 300.0, 270.0)
+    r.drag(0, 366.0, 372.0, 366.0, 372.0)
+    r.drag(0, 384.0, 235.0, 384.0, 235.0)
+    assert r.s.flow.editor.nodes()[1].options.hidden && r.s.flow.editor.nodes()[1].options.z == 1
+    r.drag(0, 80.0, 412.0, 80.0, 412.0)
+    assert !r.s.flow.editor.nodes()[1].options.hidden && r.s.flow.editor.nodes()[1].at.y == 260.0
     // Zoom, pan, select both numbers with a rectangle, move them, delete, undo.
     r.event(ui.engine.EV_MOVE, 0, 600.0, 400.0)
     r.event(ui.engine.EV_SCROLL, 0, 0.0, -60.0)

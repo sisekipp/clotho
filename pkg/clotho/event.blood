@@ -71,7 +71,7 @@ priv fn command<N, E>(f: Flow<N, E>, key: ui.KeyIn, mods: ui.Mods, repeat: bool,
     if keys.copy.contains(k) { return .Some(.Copy) }
     if keys.cut.contains(k) { return .Some(.Cut) }
     if keys.paste.contains(k) { return .Some(.Paste { area }) }
-    if locked(f) || f.editor.selected_nodes().is_empty() { return .None }
+    if locked(f) || movable(f).is_empty() { return .None }
     if arrow(keys, k) is .Some((x, y)) { return .Some(.Nudge { x, y, repeat }) }
     if !mods.shift { return .None }
     let .Some((x, y)) = arrow(keys, ui.keys(key, ui.Mods { shift: false, ..mods })) else { return .None }
@@ -93,7 +93,7 @@ priv const FAR: f32 = 4.0
 
 /// Moves the selected nodes by `x` and `y` steps. While a key repeats, all of it is one step for undo.
 priv fn nudge<N, E>(mut f: Flow<N, E>, x: f32, y: f32, repeat: bool) -> Change {
-    let ids = f.editor.selected_nodes()
+    let ids = movable(f)
     if locked(f) || ids.is_empty() { return .Nothing }
     let step = NUDGE
     if grid_of(f) is .Some(g) { if g.snap { step = g.gap } }
@@ -131,14 +131,14 @@ pub fn Flow.hovered<N, E>(f: Flow<N, E>) -> Option<On> {
 }
 
 priv fn on_of(hit: Hit) -> On {
-    match hit { .Node { id } => .Node { id }, .Edge { id } => .Edge { id }, .Handle { port, .. } => .Handle { port }, .Nothing => .Empty }
+    match hit { .Node { id } | .Grip { id, .. } => .Node { id }, .Edge { id } => .Edge { id }, .Handle { port, .. } => .Handle { port }, .Nothing => .Empty }
 }
 
 /// Selects what the right button hit, unless it is part of the selection already.
 priv fn right_click<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, hit: Hit) -> Change {
     f.event = .Some(.RightClick { on: on_of(hit), at })
     let has = match hit {
-        .Node { id } => f.editor.is_node_selected(id)
+        .Node { id } | .Grip { id, .. } => f.editor.is_node_selected(id)
         .Handle { port, .. } => f.editor.is_node_selected(port.node)
         .Edge { id } => f.editor.is_edge_selected(id)
         .Nothing => true
@@ -154,7 +154,7 @@ priv const TICK_MS: i64 = 16
 
 /// How far the view should move now, because the user holds something at the border.
 priv fn drift<N, E>(f: Flow<N, E>) -> (f32, f32) {
-    if !f.edge_pan || !(f.gesture is .Drag { .. } | .Connect { .. } | .Area { .. }) { return (0.0, 0.0) }
+    if !f.edge_pan || !(f.gesture is .Drag { .. } | .Resize { .. } | .Connect { .. } | .Area { .. }) { return (0.0, 0.0) }
     (push(f.pointer.x, f.area.w), push(f.pointer.y, f.area.h))
 }
 

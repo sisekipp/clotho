@@ -18,6 +18,8 @@ pub struct Flow<N, E> {
     pub wheel: Wheel
     /// Whether the view moves when the user drags something to the border. On at first.
     pub edge_pan: bool
+    /// Whether selected nodes lie on top of all others. The graph does not change. Off at first.
+    pub lift_selected: bool
     priv event: Option<Event>
     priv hover: Option<On>
     /// The edge whose label is under the pointer.
@@ -116,6 +118,9 @@ priv enum Gesture {
     /// the user lets go, so that canceling has nothing to repair and the program may change the graph in the
     /// meantime.
     Drag { lead: clotho_core.NodeId, nodes: Vec<clotho_core.NodeId>, anchor: clotho_core.Point, by: clotho_core.Point, before: Vec<clotho_core.NodeId>, before_edges: Vec<clotho_core.EdgeId> }
+    /// Pulls a corner or side of a node that was at `from` when the pointer was at the world point `anchor`,
+    /// and shows it at `to`. As with a drag, the graph changes at the end.
+    Resize { id: clotho_core.NodeId, grip: Grip, anchor: clotho_core.Point, from: clotho_core.Rect, to: clotho_core.Rect }
     /// A new edge that begins at `from`, or the edge `moves`, whose other end the user drags.
     Connect { from: clotho_core.Port, kind: clotho_core.HandleKind, at: clotho_core.Point, to: Option<clotho_core.Port>, allowed: bool, moves: Option<clotho_core.EdgeId> }
     /// A selection rectangle between the world point `anchor` and the view point `at`.
@@ -147,6 +152,7 @@ pub fn Flow.new<N, E>(theme: ui.Theme) -> Flow<N, E> {
         keys: Keys.standard()
         wheel: .Zoom
         edge_pan: true
+        lift_selected: false
         event: .None
         hover: .None
         over: .None
@@ -194,7 +200,7 @@ pub fn Flow.update<M, N: std.Clone, E: std.Clone>(
 /// Whether the user is dragging, connecting, panning or selecting right now.
 pub fn Flow.busy<N, E>(f: Flow<N, E>) -> bool { !(f.gesture is .Idle) }
 
-/// Where a node shows in view points, including a drag in progress.
+/// Where a node shows in view points, also while the user drags or resizes it.
 pub fn Flow.node_rect<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> clotho_core.Rect {
     f.editor.viewport.rect_to_view(world_rect(f, n))
 }
@@ -205,6 +211,7 @@ priv fn world_rect<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> clotho_core.R
     if f.gesture is .Drag { nodes, by, .. } {
         if holds(nodes, n.id) { return .{ x: r.x + by.x, y: r.y + by.y, ..r } }
     }
+    if f.gesture is .Resize { id, to, .. } { if id == n.id { return to } }
     r
 }
 
@@ -260,9 +267,10 @@ priv fn selected_at<N, E>(f: Flow<N, E>, port: clotho_core.Port) -> Option<(clot
     .None
 }
 
-/// Where a handle shows, and on which side.
+/// Where a handle shows, if it does, and on which side.
 priv fn port_at<N, E>(f: Flow<N, E>, p: clotho_core.Port) -> Option<(clotho_core.Point, clotho_core.Side)> {
     let .Some(n) = f.editor.node(p.node) else { return .None }
+    if n.options.hidden { return .None }
     let .Some(h) = n.handle(p.handle) else { return .None }
     .Some((handle_at(f.node_rect(n), h), h.side))
 }
@@ -374,6 +382,15 @@ priv fn zoom<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, by: f32) -> Change 
 /// Whether keys must leave the graph alone.
 priv fn locked<N, E>(f: Flow<N, E>) -> bool { f.view_only || f.busy() }
 
+/// Whether the user may move this node.
+priv fn moves<N, E>(f: Flow<N, E>, id: clotho_core.NodeId) -> bool {
+    let .Some(n) = f.editor.node(id) else { return false }
+    !f.view_only && !n.options.locked
+}
+
+/// The selected nodes that the user may move.
+priv fn movable<N, E>(f: Flow<N, E>) -> Vec<clotho_core.NodeId> { [id for id in f.editor.selected_nodes() if moves(f, id)] }
+
 /// Turns a press into a gesture once the pointer has moved far enough.
 priv fn begin<N, E>(mut f: Flow<N, E>, to: clotho_core.Point) -> Change {
     let .Pressed { at, hit, area, .. } = f.gesture else { return .Nothing }
@@ -388,7 +405,13 @@ priv fn begin<N, E>(mut f: Flow<N, E>, to: clotho_core.Point) -> Change {
             f.gesture = .Connect { from: start.0, kind: start.1, at, to: .None, allowed: false, moves: start.2 }
             .Nothing
         }
-        .Node { id } if !f.view_only => {
+        .Grip { id, grip } => {
+            let .Some(n) = f.editor.node(id) else { f.gesture = .Idle; return .Nothing }
+            let r = n.rect()
+            f.gesture = .Resize { id, grip, anchor, from: r, to: r }
+            .Nothing
+        }
+        .Node { id } if moves(f, id) => {
             let before = f.editor.selected_nodes()
             let before_edges = f.editor.selected_edges()
             let change: Change = .Nothing
@@ -396,7 +419,7 @@ priv fn begin<N, E>(mut f: Flow<N, E>, to: clotho_core.Point) -> Change {
                 f.editor.select_only_node(id) catch { _gone => { f.gesture = .Idle; return .Nothing } }
                 change = .Selection
             }
-            let nodes = f.editor.selected_nodes()
+            let nodes = movable(f)
             f.gesture = .Drag { lead: id, nodes: move nodes, anchor, by: .{ x: 0.0, y: 0.0 }, before: move before, before_edges: move before_edges }
             change
         }
@@ -420,6 +443,7 @@ priv fn follow<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, link: (clotho_cor
     if f.gesture is .Drag { nodes, .. } {
         for id in nodes { if f.editor.node(id) is .None { return cancel(mut f) } }
     }
+    if f.gesture is .Resize { id, .. } { if f.editor.node(id) is .None { return cancel(mut f) } }
     let now: Gesture = move f.gesture
     f.gesture = .Idle
     let change: Change = .Nothing
@@ -437,6 +461,10 @@ priv fn follow<N, E>(mut f: Flow<N, E>, at: clotho_core.Point, link: (clotho_cor
                 by = .{ x: to.x - n.at.x, y: to.y - n.at.y }
             }
             .Drag { lead, nodes: move nodes, anchor, by, before: move before, before_edges: move before_edges }
+        }
+        .Resize { id, grip, anchor, from, .. } => {
+            let to = pulled_to(f, id, grip, from, .{ x: here.x - anchor.x, y: here.y - anchor.y })
+            .Resize { id, grip, anchor, from, to }
         }
         .Area { anchor, .. } => .Area { anchor, at }
         other => move other
@@ -502,6 +530,15 @@ priv fn finish<N, E>(mut f: Flow<N, E>, link: (clotho_core.Node<N>, clotho_core.
             if own { let _ = f.editor.commit() }
             .Graph
         }
+        .Resize { id, from, to, .. } => {
+            if to == from { return .Nothing }
+            let own = !f.editor.in_group()
+            if own { f.editor.begin() catch { _ => {} } }
+            f.editor.move_node(id, .{ x: to.x, y: to.y }) catch { _ => {} }
+            f.editor.resize_node(id, .{ w: to.w, h: to.h }) catch { _ => {} }
+            if own { let _ = f.editor.commit() }
+            .Graph
+        }
         .Area { anchor, at } => {
             f.editor.select_in(clotho_core.Rect.from_corners(anchor, f.editor.viewport.to_world(at)), .Inside)
             .Selection
@@ -513,6 +550,7 @@ priv fn click<N, E>(mut f: Flow<N, E>, hit: Hit, add: bool) -> Change {
     // Something that the program removed since the press cannot be selected, and need not be.
     match hit {
         .Handle { port, .. } => return click(mut f, .Node { id: port.node }, add)
+        .Grip { id, .. } => return click(mut f, .Node { id }, add)
         .Node { id } => if add { f.editor.toggle_node(id) catch { _ => return .Nothing } } else { f.editor.select_only_node(id) catch { _ => return .Nothing } }
         .Edge { id } => if add { f.editor.toggle_edge(id) catch { _ => return .Nothing } } else { f.editor.select_only_edge(id) catch { _ => return .Nothing } }
         .Nothing => if add { return .Nothing } else { f.editor.clear_selection() }

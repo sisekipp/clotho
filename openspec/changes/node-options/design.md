@@ -34,7 +34,7 @@ Alternative: *a function that the canvas asks for each node*, like the look of e
 
 ### 2. Locking binds the user, not the program
 
-`move_node`, `resize_node` and `remove_node` still work on a locked node, because the program knows what it does. The canvas leaves locked nodes out of dragging, arrow keys, Delete and Cut. Dragging a locked node pans the view, as with `view_only`. If only some of the selected nodes are locked, the others move. An edge between a locked and another node can still be deleted, and disappears with the other node.
+`move_node`, `resize_node` and `remove_node` still work on a locked node, because the program knows what it does. The canvas leaves locked nodes out of dragging, arrow keys, Delete and Cut. For this, `remove_selected` skips them, because it stands for what the user does. Dragging a locked node pans the view, as with `view_only`. If only some of the selected nodes are locked, the others move. An edge between a locked and another node can still be deleted, and disappears with the other node.
 
 ### 3. A hidden node is there for the program only
 
@@ -60,7 +60,7 @@ A selected node with `resize` set shows small squares at its corners. Within a f
 
 As with dragging, the graph changes only when the user lets go: this is one step of the history, and Escape needs to repair nothing. Meanwhile, edges, the minimap and the content follow. The content learns its current size from `look.size`, because `n.size` is still the old one. Near the border of the canvas, the view moves along.
 
-The limits bind only the user. A node that is outside of them jumps into them with the first pull.
+The limits bind only the user. A width or height outside of them jumps into them as soon as the user pulls in that direction.
 
 ### 6. The toolbar is a box next to a node
 
@@ -90,11 +90,12 @@ In a throwaway copy with Blood 0.0.26, without a window:
 - A box that ends above a node centers its content on it without knowing its size, and a button in it reacts.
 - When the order in which nodes are drawn changes, a text field keeps the keyboard focus and the text typed so far.
 
-Not tested: resizing, and what sorting costs with 500 nodes.
+Not tested before building: resizing, and what sorting costs with 500 nodes.
 
 ## Risks / Trade-offs
 
 - [Every edge now has to look whether its nodes are hidden] → It looks up both nodes already. The frame times with 500 nodes are measured again.
 - [The squares take a part of small nodes away from dragging] → They never take more than a quarter of the width or height, the same rule as for handles.
 - [A loop over `editor.nodes()` draws in the old order] → Clicks would then hit another node than the one on top. The documentation of `z` says so, and both examples use `clotho.nodes`.
+- [Once a node was moved in the order, all of them are sorted and compared for every frame] → About 1 ms more with 500 nodes in WebAssembly.
 - [`z` grows with every `bring_to_front`] → It has room for two billion of them, and a node that is on top already gets no new number.

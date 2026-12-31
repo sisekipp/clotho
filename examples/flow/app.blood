@@ -39,6 +39,13 @@ pub enum Msg {
     Double { id: clotho_core.NodeId }
     /// Removes an edge.
     Cut { id: clotho_core.EdgeId }
+    /// Puts the selected nodes on top of all others, or below them.
+    Front
+    Back
+    /// Locks or unlocks a node.
+    Lock { id: clotho_core.NodeId }
+    Hide { id: clotho_core.NodeId }
+    ShowAll
     Undo
     Redo
     /// Tidies up the graph and shows all of it.
@@ -99,12 +106,26 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         clotho.canvas_with(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }, { e => edge_look(s, e) }) { mut v =>
             // Before the nodes, so that these lie on top.
             for e in s.flow.editor.edges() { on_edge(s, mut v, area, e) }
-            for n in s.flow.editor.nodes() {
-                clotho.node(s.flow, mut v, area, n, { m => Msg.Flow(m) }) { mut v, n, move look => content(s, mut v, n, look) }
-            }
+            clotho.nodes(s.flow, mut v, area, { m => Msg.Flow(m) }) { mut v, n, move look => content(s, mut v, n, look) }
+            if s.flow.editor.selected_nodes().len() == 1 && !s.flow.view_only { tools(s, mut v, area, s.flow.editor.selected_nodes()[0]) }
             clotho.minimap(s.flow, mut v, area, .BottomRight, { m => Msg.Flow(m) })
             clotho.controls(s.flow, mut v, area, .BottomLeft, { m => Msg.Flow(m) })
             if s.menu is .Some(menu) { draw_menu(s, mut v, area, menu) }
+        }
+    }
+}
+
+/// Buttons above the only selected node.
+priv fn tools(s: State, mut v: ui.View<Msg>, area: clotho_core.Size, id: clotho_core.NodeId) {
+    let t = theme(s)
+    let .Some(n) = s.flow.editor.node(id) else { return }
+    let lock = if n.options.locked { "Unlock" } else { "Lock" }
+    clotho.toolbar(s.flow, mut v, area, id, .Top) { mut v =>
+        let paper = v.style(ui.Style { bg: .Some(t.surface), border: .Some(t.border), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(3.0) })
+        let knob = v.style(ui.Style { bg: .Some(t.surface), hover_bg: .Some(t.border), radius: 5.0, color: .Some(t.text), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_align: .Some(.Center), text_trim: .Cap, pad: ui.Insets.all(0.0) })
+        v.row("paper", ui.Box { style: paper, w: .Hug, h: .Hug }) { mut v =>
+            v.button_box("lock", lock, .Fixed(52.0), .Fixed(24.0), knob, Msg.Lock { id })
+            v.button_box("hide", "Hide", .Fixed(40.0), .Fixed(24.0), knob, Msg.Hide { id })
         }
     }
 }
@@ -131,7 +152,7 @@ priv fn draw_menu(s: State, mut v: ui.View<Msg>, area: clotho_core.Size, menu: M
 
 priv fn entries(s: State, about: About) -> Vec<(str, Msg)> {
     match about {
-        .Selection => [("Copy", Msg.Flow(.Copy)), ("Cut", Msg.Flow(.Cut)), ("Delete", Msg.Flow(.Delete))]
+        .Selection => [("Copy", Msg.Flow(.Copy)), ("Cut", Msg.Flow(.Cut)), ("Delete", Msg.Flow(.Delete)), ("Bring to front", Msg.Front), ("Send to back", Msg.Back)]
         .Nodes { from } => {
             let out: Vec<(str, Msg)> = Vec.new<(str, Msg)>()
             let kinds: Vec<Kind> = [.Number { text: "1" }, .Text { text: "Hello" }, .Sum, .Show]
@@ -212,6 +233,7 @@ priv fn sidebar(s: State, mut v: ui.View<Msg>, area: clotho_core.Size) {
         v.text_box("view", "View", .Fill, .Hug, hint)
         entry(mut v, button, if s.dark { "Light" } else { "Dark" }, .Theme)
         entry(mut v, button, if s.flow.grid is .Some(_) { "Hide grid" } else { "Show grid" }, .Grid)
+        if any_hidden(s) { entry(mut v, button, "Show hidden", .ShowAll) }
         v.text_box("file", "File", .Fill, .Hug, hint)
         entry(mut v, button, "Save", .Save)
         entry(mut v, button, "Open", .Open)
@@ -253,7 +275,7 @@ priv fn content(s: State, mut v: ui.View<Msg>, n: clotho_core.Node<Kind>, look: 
         let large = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(look.px(16.0), ui.FACE_REGULAR) })
         let input = v.style(ui.Style { bg: .Some(t.bg), border: .Some(t.border), border_w: look.px(1.0), radius: look.px(5.0), color: .Some(t.text), pad: ui.Insets.xy(look.px(8.0), 0.0), text_trim: .Cap, font: ui.Font.sized(look.px(14.0), ui.FACE_REGULAR) })
         let spec = ui.FieldSpec { h: .Fixed(look.px(32.0)), style: input }
-        v.text_box("title", title(n.data), .Fill, .Hug, small)
+        v.text_box("title", if n.options.locked { "${title(n.data)}, locked" } else { title(n.data) }, .Fill, .Hug, small)
         match n.data {
             .Number { text } => v.row("line", ui.Box { gap: look.px(6.0) }) { mut v =>
                 v.field("value", "Number", text, spec) { move to => Msg.Rename { id, to: move to } }
@@ -285,6 +307,17 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             rename(mut s, id, "$twice")
         }
         .Cut { id } => { if !s.flow.view_only { s.flow.editor.remove_edge(id) catch { _gone => {} } } }
+        .Front => { s.menu = .None; if !s.flow.view_only { let _ = s.flow.editor.bring_to_front(s.flow.editor.selected_nodes()) catch { _gone => false } } }
+        .Back => { s.menu = .None; if !s.flow.view_only { let _ = s.flow.editor.send_to_back(s.flow.editor.selected_nodes()) catch { _gone => false } } }
+        .Lock { id } => {
+            if s.flow.editor.node(id) is .Some(n) { change(mut s, id, clotho_core.Options { locked: !n.options.locked, ..n.options }) }
+        }
+        .Hide { id } => {
+            if s.flow.editor.node(id) is .Some(n) { change(mut s, id, clotho_core.Options { hidden: true, ..n.options }) }
+            // The button that had the keyboard is gone.
+            cmds.focus(ui.key("root").child("flow"))
+        }
+        .ShowAll => show_all(mut s)
         .Undo => { let _ = s.flow.editor.undo() }
         .Redo => { let _ = s.flow.editor.redo() }
         .Arrange { area } => {
@@ -360,6 +393,24 @@ priv fn place(mut s: State, move k: Kind) {
     let _ = s.flow.editor.connect(a, b, Plain {}) catch { _ => return }
 }
 
+priv fn change(mut s: State, id: clotho_core.NodeId, options: clotho_core.Options) {
+    if !s.flow.view_only { s.flow.editor.set_options(id, options) catch { _gone => {} } }
+}
+
+priv fn any_hidden(s: State) -> bool {
+    for n in s.flow.editor.nodes() { if n.options.hidden { return true } }
+    false
+}
+
+/// Shows all hidden nodes again, as one step.
+priv fn show_all(mut s: State) {
+    if s.flow.view_only { return }
+    let found = [(n.id, n.options) for n in s.flow.editor.nodes() if n.options.hidden]
+    s.flow.editor.begin() catch { _ => return }
+    for (id, options) in found { change(mut s, id, clotho_core.Options { hidden: false, ..options }) }
+    let _ = s.flow.editor.commit()
+}
+
 priv fn rename(mut s: State, id: clotho_core.NodeId, move to: str) {
     if s.flow.view_only { return }
     let .Some(n) = s.flow.editor.node(id) else { return }
@@ -372,6 +423,8 @@ pub fn State.digest(s: State) -> u64 {
     let h: u64 = 1469598103934665603
     for n in s.flow.editor.nodes() {
         h = mix(mix(mix(h, n.at.x.to_bits()), n.at.y.to_bits()), if s.flow.editor.is_node_selected(n.id) { 1 } else { 0 })
+        h = mix(mix(mix(h, n.size.w.to_bits()), n.size.h.to_bits()), n.options.z.to_f32().to_bits())
+        h = mix(h, (if n.options.locked { 1u32 } else { 0u32 }) + (if n.options.hidden { 2u32 } else { 0u32 }))
         h = mix(h, ((s.results.get(n.id) ?? 0) % 1000003 + 1000003).to_u32())
     }
     for e in s.flow.editor.edges() { h = mix(mix(h, e.from.node.to_u64().to_u32()), e.to.node.to_u64().to_u32()) }

@@ -32,6 +32,7 @@ Not part of this change:
 
 - `graph-model`: Every node has options that the application can set.
 - `node-canvas`: The canvas respects locked and hidden nodes and the new order.
+- `selection`: Deleting the selection leaves locked nodes.
 - `saved-graph`: The options are saved, and older documents still load.
 
 ## Impact

@@ -87,7 +87,7 @@ pub fn Editor.set_handles<N, E>(mut e: Editor<N, E>, id: NodeId, move handles: V
 }
 
 /// Locks or hides a node, changes its place in the order, or lets the user resize it. To change only one of
-/// them, begin with those that the node has: `Options { locked: true, ..n.options }`.
+/// them, keep the others that the node has: `Options { locked: true, ..n.options }`.
 pub fn Editor.set_options<N, E>(mut e: Editor<N, E>, id: NodeId, options: Options) fails { UnknownNode, BadNode } {
     let i = index_of_node(e, id)?
     check_options(options)?

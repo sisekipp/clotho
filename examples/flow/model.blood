@@ -51,11 +51,17 @@ priv fn size(k: Kind) -> clotho_core.Size {
     match k { .Number { .. } => .{ w: 190.0, h: 74.0 }, .Text { .. } => .{ w: 190.0, h: 74.0 }, _ => .{ w: 150.0, h: 62.0 } }
 }
 
-/// Adds a node of this kind.
+/// Adds a node of this kind. The user can make those with a field larger.
 pub fn put(mut e: clotho_core.Editor<Kind, Plain>, x: f32, y: f32, move k: Kind) -> clotho_core.NodeId fails { clotho_core.BadNode } {
     let hs = handles(k)
     let s = size(k)
-    e.add_node(.{ x, y }, s, move hs, move k)?
+    let grows = k is .Number { .. } | .Text { .. }
+    let own = !e.in_group()
+    if own { e.begin() catch { _ => {} } }
+    defer { if own { let _ = e.commit() } }
+    let id = e.add_node(.{ x, y }, s, move hs, move k)?
+    if grows { e.set_options(id, .{ resize: .Some(.{ min: .{ w: 130.0, h: s.h }, max: .Some(.{ w: 600.0, h: s.h }) }) }) catch { _ => {} } }
+    id
 }
 
 /// Results travel one edge per round. Longer chains stay unfinished, and circles do not run forever.

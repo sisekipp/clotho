@@ -70,7 +70,7 @@ priv fn panel<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, size: clotho_core.Size)
 priv fn map_view<N, E>(f: Flow<N, E>, area: clotho_core.Size) -> clotho_core.Viewport {
     if f.gesture is .Map { shown, .. } { return shown }
     let all = f.editor.viewport.rect_to_world(.{ x: 0.0, y: 0.0, w: area.w, h: area.h })
-    for n in f.editor.nodes() { all = all.union(world_rect(f, n)) }
+    for n in f.editor.nodes() { if !n.options.hidden { all = all.union(world_rect(f, n)) } }
     clotho_core.Viewport.new().with_zoom_limits(0.000001, 1.0).fitted(all, MAP, PADDING)
 }
 
@@ -89,6 +89,7 @@ priv fn draw_map<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Si
         v.stack_at("nodes", i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.canvas_static("sheet", ui.Size { w: MAP.w, h: MAP.h }) { mut c =>
                 for j in first..last {
+                    if nodes[j].options.hidden { continue }
                     // A box per node would be a lot of layout. A line as thick as the node is high looks the same.
                     let r = map.rect_to_view(world_rect(f, nodes[j]))
                     let w = std.f32.max(r.w, SPECK)

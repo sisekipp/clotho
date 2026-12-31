@@ -140,6 +140,29 @@ Worth knowing:
 - The arrow keys move nodes by exactly one step of the grid. A node that is off the grid stays off it.
 - The view at the border moves on a timer and not in step with the display, and its speed was not measured on the Mac.
 
+## Nodes
+
+Added with the change [node-options](../openspec/changes/node-options/proposal.md).
+
+Tested: locked and hidden nodes, the order, resizing and the toolbar on the [canvas](../pkg/clotho/node_tests.blood), and the options in the [core](../pkg/clotho_core/options_tests.blood), also among 10,000 random edits with undo and redo. Documents from before this change load. The replay resizes a node, locks it, brings it to the front and hides it, and both builds end in the same state. The same works in Chromium on Linux with real input events.
+
+Panning with 500 nodes and 600 edges, in WebAssembly under Node on Linux, both builds taking turns:
+
+| | Median | 95th percentile |
+|---|---|---|
+| Before | 5.8 ms | 9.0 ms |
+| Now | 6.1 ms | 9.6 ms |
+| Now, with one node brought to the front | 7.1 ms | 10.5 ms |
+
+Not tested: all of it by hand on the Mac, and the frame rate there.
+
+Worth knowing:
+
+- The pointer keeps its shape over corners and sides, because `ui` does not let a program change it.
+- `arrange` also moves locked nodes, because the program calls it.
+- A pasted copy has the options of the original, so the copy of a locked node is locked.
+- An earlier version of Clotho ignores the options, so it shows hidden nodes.
+
 ## What was tested
 
 | What | How |
