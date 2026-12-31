@@ -263,7 +263,8 @@ file dialogs on macOS and in the browser.
 | [**Copying and grid**](openspec/changes/archive/2026-12-30-copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | [Done](docs/canvas.md#copying-and-grid) |
 | [**Edges**](openspec/changes/edge-looks/proposal.md) | Shapes, arrowheads, labels, a look of its own, own drawing, reconnecting | [Done](docs/canvas.md#edges) |
 | [**Input**](openspec/changes/more-input/proposal.md) | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | [Done](docs/canvas.md#input) |
-| **Nodes** | Resize with the mouse, size from the content, toolbar, lock or hide single nodes, bring to front | Later |
+| [**Nodes**](openspec/changes/node-options/proposal.md) | Resize with the mouse, toolbar, lock or hide single nodes, bring to front | Planned |
+| **Size from the content** | Nodes that grow with what is in them. Blood's `ui` [has to report sizes first](openspec/changes/node-options/design.md#7-no-size-from-the-content-yet) | Later |
 | **Groups** | Nodes inside of nodes that move together | Later |
 | **Accessibility** | Reach nodes and edges with the keyboard and a screen reader | Later |
 | **First version** | A package to install, automatic tests, a guide, Safari, Firefox, Linux and Windows | Later |
