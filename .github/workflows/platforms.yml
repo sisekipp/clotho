@@ -1,0 +1,126 @@
+name: Platforms
+
+# Slower, and on other systems: when something for them has changed, and before a version is published.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [CHANGELOG.md, workspace.blood, pkg/clotho/web/**, tests/**, .github/workflows/platforms.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content workspace.blood -Raw), 'toolchain: "(.*)"').Groups[1].Value
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.ps1" -OutFile $env:RUNNER_TEMP\install.ps1
+          pwsh -NoProfile -File $env:RUNNER_TEMP\install.ps1 -Version $version -InstallRoot C:\Blood -NoPathUpdate
+          "C:\Blood\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          "BLOOD_TOOLCHAIN=local" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - run: blood --version && clang --version
+        shell: bash
+      - run: blood test pkg/clotho_core pkg/clotho examples/core examples/flow/replay_tests.blood
+      - run: pwsh tests/window.ps1
+        if: always()
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: windows
+          path: target/window/*.png
+
+  web:
+    name: Browser version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lld && bash examples/flow/web/build.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: web
+          path: target/web
+
+  macos:
+    name: macOS
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+      - run: blood test
+      - run: blood build flow_example_desktop.main -o target/flow
+        if: always()
+      - name: Open the example
+        if: always()
+        run: |
+          target/flow > target/log.txt 2>&1 &
+          sleep 10
+          screencapture -x target/window.png
+          kill -0 $! && echo running
+          cat target/log.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: macos
+          path: target/*.png
+
+  browsers:
+    name: ${{ matrix.browser }} on ${{ matrix.system }}
+    needs: web
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2025, macos-26]
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: target/web
+      - working-directory: tests/browser
+        run: npm ci && npx playwright install ${{ matrix.browser }} && npm test
+        shell: bash
+        env:
+          BROWSER: ${{ matrix.browser }}
+
+  safari:
+    name: Safari
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: target/web
+      - run: sudo safaridriver --enable && npm test
+        working-directory: tests/browser
+        env:
+          BROWSER: safari
+          WITHOUT_PICTURE: 1

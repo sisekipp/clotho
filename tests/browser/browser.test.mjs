@@ -1,5 +1,6 @@
 // Uses the example in a browser. Build it first with examples/flow/web/build.sh, then run `npm test` in this folder.
-// BROWSER=firefox or BROWSER=webkit runs the same tests there.
+// BROWSER=firefox or BROWSER=webkit runs the same tests there, and BROWSER=safari in Safari on a Mac, which
+// has to allow it once: safaridriver --enable.
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
@@ -14,6 +15,8 @@ const NUMBER_2 = [300, 133], NUMBER_3 = [300, 273], SUM = [580, 250], EMPTY = [5
 const NUMBER_2_OUT = [418, 157], TEXT_OUT = [778, 77], SHOW_LEFT = [808, 231], SHOW_TOP = [883, 201]
 const FIELD_2 = [290, 162], DOUBLE_2 = [383, 162]
 const SAVE = [80, 436], OPEN = [80, 472]
+// Safari goes only through fields with Tab alone, unless its settings say otherwise.
+const TAB = process.platform === 'darwin' && /safari|webkit/.test(name) ? 'Alt+Tab' : 'Tab'
 // The ids of these nodes in the graph.
 const ID = { number2: 1, number3: 2, sum: 3, text: 4, show: 5 }
 
@@ -22,14 +25,15 @@ function using(title, run, options) {
     const app = await open(options)
     try {
       await run(app, t)
-      assert.deepEqual(app.errors, [])
+      assert.deepEqual(await app.errors(), [])
     } finally {
       await app.close()
     }
   })
 }
 
-using('the picture has nodes, and a dragged node moves in it', async app => {
+// On GitHub's machines, Safari shows no page at all, not even a heading or a plain canvas.
+if (!process.env.WITHOUT_PICTURE) using('the picture has nodes, and a dragged node moves in it', async app => {
   const place = { x: 220, y: 110, width: 210, height: 95 }
   const before = await app.picture(place), empty = await app.picture({ ...place, y: 480 })
   assert.notDeepEqual(before, empty)
@@ -38,11 +42,11 @@ using('the picture has nodes, and a dragged node moves in it', async app => {
   await until('and is at the new one', async () => !(await app.picture({ ...place, y: 480 })).equals(empty))
 })
 
-using('dragging moves a node onto the grid, and Ctrl+Z takes it back', async app => {
+using('dragging moves a node onto the grid, and undo takes it back', async app => {
   const start = (await app.node(ID.number2)).at
   await app.drag(NUMBER_2, [333, 172])
   assert.deepEqual((await app.node(ID.number2)).at, { x: 100, y: 160 })
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
   assert.deepEqual((await app.node(ID.number2)).at, start)
 })
 
@@ -72,7 +76,7 @@ using('an edge can be selected, and its label has a button to remove it', async 
   await app.click(480, 273)
   assert.equal((await app.graph()).edges.length, edges.length - 1)
   await app.click(...EMPTY)
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
   assert.equal((await app.graph()).edges.length, edges.length)
 })
 
@@ -81,28 +85,28 @@ using('select, delete, undo and redo', async app => {
   await app.click(...NUMBER_2)
   await app.keys('Backspace')
   assert.deepEqual(await ids(), [2, 3, 4, 5])
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
   assert.deepEqual(await ids(), [1, 2, 3, 4, 5])
-  await app.keys('Control+Shift+z')
+  await app.keys('ControlOrMeta+Shift+z')
   assert.deepEqual(await ids(), [2, 3, 4, 5])
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
 
   await app.click(...NUMBER_2)
-  await app.keyboard.down('Control')
+  await app.keyboard.down('ControlOrMeta')
   await app.click(...NUMBER_3)
-  await app.keyboard.up('Control')
+  await app.keyboard.up('ControlOrMeta')
   await app.keys('Delete')
   assert.deepEqual(await ids(), [3, 4, 5])
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
 
   await app.keyboard.down('Shift')
   await app.drag([200, 100], [470, 380])
   await app.keyboard.up('Shift')
   await app.keys('Delete')
   assert.deepEqual(await ids(), [3, 4, 5])
-  await app.keys('Control+z', 'Control+a', 'Delete')
+  await app.keys('ControlOrMeta+z', 'ControlOrMeta+a', 'Delete')
   assert.deepEqual(await ids(), [])
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
   assert.deepEqual(await ids(), [1, 2, 3, 4, 5])
 })
 
@@ -122,14 +126,14 @@ using('fields and buttons in nodes', async app => {
 
 using('copy, cut and paste', async app => {
   await app.click(...NUMBER_2)
-  await app.keys('Control+c', 'Control+v')
+  await app.keys('ControlOrMeta+c', 'ControlOrMeta+v')
   const { nodes } = await app.graph()
   assert.equal(nodes.length, 6)
   assert.deepEqual(nodes.at(-1).at, { x: 80, y: 140 })
   await app.click(...EMPTY)
-  await app.keys('Control+a', 'Control+x')
+  await app.keys('ControlOrMeta+a', 'ControlOrMeta+x')
   assert.equal((await app.graph()).nodes.length, 0)
-  await app.keys('Control+v')
+  await app.keys('ControlOrMeta+v')
   const pasted = await app.graph()
   assert.equal(pasted.nodes.length, 6)
   assert.equal(pasted.edges.length, 4)
@@ -143,7 +147,7 @@ using('arrow keys move, and a held key is one step to undo', async app => {
   const { at } = await app.node(ID.sum)
   assert.equal(at.x, start.x)
   assert.ok(at.y > start.y)
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
   assert.deepEqual((await app.node(ID.sum)).at, start)
 })
 
@@ -151,11 +155,25 @@ using('the wheel zooms the canvas and not the page', async app => {
   await app.mouse.move(600, 220)
   await app.mouse.wheel(0, -100)
   const { zoom } = await until('zoomed', async () => { const { view } = await app.graph(); return view.zoom > 1 && view })
-  await app.keyboard.down('Control')
-  await app.mouse.wheel(0, -20)
-  await app.keyboard.up('Control')
-  await until('zoomed with Ctrl', async () => (await app.graph()).view.zoom > zoom)
+  if (name !== 'safari') { // Its driver sends no wheel event while Ctrl is held.
+    await app.keyboard.down('Control')
+    await app.mouse.wheel(0, -20)
+    await app.keyboard.up('Control')
+    await until('zoomed with Ctrl', async () => (await app.graph()).view.zoom > zoom)
+  }
   assert.equal(await app.page.evaluate(() => visualViewport.scale), 1)
+})
+
+using('a pinch on a trackpad zooms in Safari', async app => {
+  // No driver can pinch, so these are the events that Safari would send.
+  const kept = await app.page.evaluate(() => ['gesturestart', 'gesturechange', 'gesturechange', 'gestureend'].map((type, i) => {
+    const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale: [1, 1.5, 2, 2][i], clientX: 168, clientY: 0 })
+    return document.getElementById('surface').dispatchEvent(event)
+  }))
+  assert.deepEqual(kept, [false, false, false, false]) // so the page itself does not zoom
+  const { view } = await app.graph()
+  assert.ok(Math.abs(view.zoom - 2) < 0.05, JSON.stringify(view))
+  assert.ok(Math.hypot(view.x, view.y) < 2, JSON.stringify(view))
 })
 
 using('the middle button and an empty place pan', async app => {
@@ -173,7 +191,7 @@ using('right click opens a menu that deletes', async app => {
   await app.click(...SUM, { button: 'right' })
   await app.click(620, 324)
   assert.equal(await app.node(ID.sum), undefined)
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
   assert.ok(await app.node(ID.sum))
 })
 
@@ -181,12 +199,12 @@ using('nodes can be resized, grouped and dragged along', async app => {
   await app.click(...NUMBER_3)
   await app.drag([418, 325], [498, 325])
   assert.ok((await app.node(ID.number3)).size.w > 190)
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
 
   await app.click(...SUM)
-  await app.keyboard.down('Control')
+  await app.keyboard.down('ControlOrMeta')
   await app.click(868, 250)
-  await app.keyboard.up('Control')
+  await app.keyboard.up('ControlOrMeta')
   await app.click(868, 250, { button: 'right' })
   await app.click(900, 408)
   const group = (await app.node(ID.sum)).parent
@@ -197,7 +215,7 @@ using('nodes can be resized, grouped and dragged along', async app => {
 using('Tab reaches nodes by name, and what happens is announced', async app => {
   const to = async label => {
     for (let i = 0; i < 60; i++) {
-      await app.keys('Tab')
+      await app.keys(TAB)
       if (await app.focus() === label) return
     }
     assert.fail(`Tab never reached ${label}`)
@@ -208,13 +226,14 @@ using('Tab reaches nodes by name, and what happens is announced', async app => {
   await app.keys('Enter', 'ArrowDown')
   await until('moved', async () => /^Moved to 340, 220$/.test(await app.said()))
   assert.equal(await app.focus(), 'Sum')
-  await app.keys('Control+ArrowRight')
+  await app.keys('ControlOrMeta+ArrowRight')
   await until('the next node', async () => await app.focus() === 'Show')
   const unnamed = await app.page.evaluate(() => [...document.querySelectorAll('#access button, #access input')].filter(c => !c.ariaLabel).map(c => c.outerHTML))
   assert.deepEqual(unnamed, [])
 })
 
-using('save and open a file', async app => {
+// Safari's driver can neither download nor choose files.
+if (name !== 'safari') using('save and open a file', async app => {
   const folder = await mkdtemp(join(tmpdir(), 'clotho-'))
   const save = async to => {
     const download = app.page.waitForEvent('download')
@@ -229,7 +248,7 @@ using('save and open a file', async app => {
   }
   const first = await save('first.json')
   await app.click(...NUMBER_2)
-  await app.keys('Control+a', 'Delete')
+  await app.keys('ControlOrMeta+a', 'Delete')
   assert.equal((await app.graph()).nodes.length, 0)
   await load('first.json')
   await until('drawn without another input', async () => (await app.fields()).length === 3)

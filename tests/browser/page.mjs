@@ -2,25 +2,50 @@
 // What came out of it is read from the graph itself, not from pictures.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { extname, join, normalize } from 'node:path'
+import { extname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import * as playwright from 'playwright'
 
 export const name = process.env.BROWSER ?? 'chromium'
 const site = process.env.SITE ?? fileURLToPath(new URL('../../target/web', import.meta.url))
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' }
 
+// Runs in the page before everything else. Keeps the program at hand, so that a test can read its graph at any time.
+function probe() {
+  globalThis.errors = []
+  globalThis.keys = [] // that reach the program
+  addEventListener('error', event => globalThis.errors.push(event.message))
+  addEventListener('unhandledrejection', event => globalThis.errors.push(String(event.reason)))
+  const instantiate = WebAssembly.instantiate
+  WebAssembly.instantiate = async (...args) => {
+    const { module, instance } = await instantiate.apply(WebAssembly, args)
+    const own = instance.exports
+    const step_surface = (handle, ...rest) => {
+      globalThis.readGraph = () => {
+        const count = own.write_file(handle, 0, 0) >>> 0, at = own.blood_alloc(count, 1) >>> 0
+        own.write_file(handle, at, count)
+        const text = new TextDecoder().decode(new Uint8Array(own.memory.buffer, at, count))
+        own.blood_free(at, count)
+        return JSON.parse(text)
+      }
+      if (rest[1] === 7) globalThis.keys.push(rest[3])
+      return own.step_surface(handle, ...rest)
+    }
+    return { module, instance: { exports: { ...own, step_surface } } }
+  }
+}
+
 const server = createServer(async (request, response) => {
-  const asked = normalize(new URL(request.url, 'http://x').pathname), path = asked === '/' ? '/index.html' : asked
+  const asked = posix.normalize(new URL(request.url, 'http://x').pathname), path = asked === '/' ? '/index.html' : asked
   try {
-    const body = await readFile(join(site, path))
+    let body = await readFile(join(site, path))
+    if (path === '/index.html') body = String(body).replace('<script', () => `<script>(${probe})()</script>\n<script`)
     response.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'text/plain' }).end(body)
   } catch {
     response.writeHead(404).end()
   }
 })
 await new Promise(done => server.listen(0, '127.0.0.1', done))
-const browser = await playwright[name].launch()
+const browser = name === 'safari' ? await (await import('./safari.mjs')).launch() : await (await import('playwright'))[name].launch()
 
 export async function close() {
   await browser.close()
@@ -42,36 +67,15 @@ export async function until(what, look) {
 export async function open(options = {}) {
   const context = await browser.newContext({ viewport: { width: 1180, height: 700 }, reducedMotion: 'reduce', ...options })
   const page = await context.newPage()
-  const errors = []
-  page.on('pageerror', error => errors.push(error.message))
   page.on('filechooser', () => {}) // Playwright misses the second one without a listener that stays.
-  // Keeps the program at hand, so that a test can read its graph at any time.
-  await page.addInitScript(() => {
-    const instantiate = WebAssembly.instantiate
-    WebAssembly.instantiate = async (...args) => {
-      const { module, instance } = await instantiate.apply(WebAssembly, args)
-      const own = instance.exports
-      const step_surface = (handle, ...rest) => {
-        globalThis.readGraph = () => {
-          const count = own.write_file(handle, 0, 0) >>> 0, at = own.blood_alloc(count, 1) >>> 0
-          own.write_file(handle, at, count)
-          const text = new TextDecoder().decode(new Uint8Array(own.memory.buffer, at, count))
-          own.blood_free(at, count)
-          return JSON.parse(text)
-        }
-        if (rest[1] === 7) (globalThis.keys ??= []).push(rest[3]) // the keys that reach the program
-        return own.step_surface(handle, ...rest)
-      }
-      return { module, instance: { exports: { ...own, step_surface } } }
-    }
-  })
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   await until('the first picture', () => page.evaluate(() => !!globalThis.readGraph && document.querySelectorAll('#access input').length > 0))
 
   const { mouse, keyboard } = page
   const graph = () => page.evaluate(() => globalThis.readGraph())
   return {
-    page, mouse, keyboard, errors, graph,
+    page, mouse, keyboard, graph,
+    errors: () => page.evaluate(() => globalThis.errors),
     close: () => context.close(),
     node: async id => (await graph()).nodes.find(n => n.id === id),
     click: (x, y, how) => mouse.click(x, y, how),

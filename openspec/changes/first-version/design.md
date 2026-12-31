@@ -77,7 +77,13 @@ The scripts are in `tests/`, so that everybody can run them on their own machine
 
 Code samples stand line by line in an example, and `tests/snippets.mjs` compares them. The browser tests found the first mistake at once: the toolbar of a node was a control without a name. It is called "Tools for Sum" now.
 
-Whether Safari, Firefox and Windows get far enough on GitHub's machines, which have no graphics card, is open. Task 4.1 finds out first. What does not work there is tried by hand or listed as not tested.
+What runs there was open at first, and turned out like this:
+
+- **Firefox, Chromium and WebKit** pass on Linux, macOS and Windows.
+- **Safari** can be used through its driver and passes, but on GitHub's machines it shows no page at all, not even a heading or a plain canvas. So the picture has to be seen on a real Mac.
+- **Windows** opens a window, and nodes can be dragged. `examples/flow` does not build there: Blood 0.0.28 refuses the C code of its own package `ui.desktop`, for file dialogs, because of assembly keywords. The first example takes its place.
+
+Pinching on a trackpad did nothing in Safari, which has events of its own for it. `clotho.js` handles them now. That was tested with imitated events, because no driver can pinch.
 
 ### 5. "Works" means tried
 

@@ -274,6 +274,22 @@ window.addEventListener('wheel', e => {
   wheel.mods = e.ctrlKey || e.metaKey ? CMD : 0
 }, { capture: true, passive: false })
 
+// Safari has events of its own for a pinch on a trackpad. On a phone they come in addition to the fingers.
+let spread = 1
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+  window.addEventListener(type, e => {
+    if (!surface.contains(e.target)) return
+    e.preventDefault()
+    if (fingers.size) return
+    if (type === 'gesturechange') {
+      scroll = [0, -Math.log(e.scale / spread) / PER_POINT, CMD]
+      pass(new PointerEvent('pointermove', { bubbles: true, isPrimary: true, pointerId, clientX: e.clientX, clientY: e.clientY }))
+      scroll = null
+    }
+    spread = type === 'gesturechange' ? e.scale : 1
+  }, { capture: true, passive: false })
+}
+
 // The host draws text fields as HTML inputs on top of everything, with one font size. Let their text grow
 // with the zoom, in the proportions of `field`, and cut away what other nodes cover.
 const access = document.getElementById('access')

@@ -113,6 +113,20 @@ a rectangle, and Cmd or Ctrl while clicking to select more. Click an edge to sel
 selected nodes, with Shift further. The middle button always moves the view, and so does holding something at the border. In the browser,
 two fingers zoom and pan.
 
+### Where it works
+
+| | State | How it was checked, with Blood 0.0.28 |
+|---|---|---|
+| Chrome | Works | [17 tests](tests/browser/browser.test.mjs) with mouse, keyboard and fingers, on Linux, macOS and Windows |
+| Firefox | Works | The same tests on all three, without fingers |
+| Safari | Works, picture not seen yet | The same tests in Safari 27 on macOS 26, without fingers and files. The machine cannot show pages, so nobody has seen the picture yet. WebKit, which Safari is made of, passes with pictures |
+| macOS | Works | All tests, and the example in a window |
+| Linux | Works | All tests, and a [node dragged](tests/window.sh) in the example under X11. No screen reader, [`ui` has none there](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/README.md). Wayland was not tried |
+| Windows | Works, experimental | The tests of the packages, and a [node dragged](tests/window.ps1) in the first example. The larger example does not build, because Blood refuses its own package for file dialogs |
+
+The browser version draws with WebGPU, and where that is missing with Canvas 2D, which is slower. In Safari, Tab goes only through text
+fields until [its settings](https://support.apple.com/guide/safari/ibrw1075/mac) say otherwise, and Option+Tab reaches everything.
+
 ### Edges
 
 An edge can look like what it means. `canvas_with` asks your program for the look of every edge while drawing, so it follows your data
