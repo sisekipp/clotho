@@ -139,7 +139,7 @@ test "random graphs: no overlap, edges go forward, never more crossings, always 
                 assert if round % 2 == 0 { right_of(e, a, b) } else { below(e, a, b) }
             }
         }
-        let arcs = acyclic(n, arcs_of(e, how.direction))
+        let arcs = acyclic(n, arcs_of(e, [i for i in 0..n], how.direction))
         let layer = layers_of(n, arcs)
         for a in arcs { assert layer[a.from] < layer[a.to] }
         let (part, parts) = parts_of(n, arcs)

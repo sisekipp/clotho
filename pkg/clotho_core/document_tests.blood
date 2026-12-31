@@ -7,9 +7,12 @@ priv enum Kind { Number { text: str }, Sum }
 @derive(std.Json, Copy, Eq, Show)
 priv struct Wire { width: u32 }
 
-/// Two connected nodes. The text is what version 1 of the format looks like: this test may only change
-/// together with [[FORMAT]].
+/// Two connected nodes, as an earlier version wrote them, before nodes had options. This text never changes: it has
+/// to load for as long as [[FORMAT]] stays.
 priv const V1: str = "{\"format\":1,\"next_id\":5,\"view\":{\"x\":12.5,\"y\":-3.0,\"zoom\":2.0},\"nodes\":[{\"id\":1,\"at\":{\"x\":0.1,\"y\":-20.0},\"size\":{\"w\":100.0,\"h\":40.0},\"handles\":[{\"id\":1,\"kind\":\"Target\",\"side\":\"Left\",\"along\":0.5},{\"id\":2,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.25},{\"id\":3,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.75}],\"data\":{\"Number\":{\"text\":\"a\\\"ü\"}}},{\"id\":2,\"at\":{\"x\":300.0,\"y\":0.0},\"size\":{\"w\":100.0,\"h\":40.0},\"handles\":[{\"id\":1,\"kind\":\"Target\",\"side\":\"Left\",\"along\":0.5},{\"id\":2,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.25},{\"id\":3,\"kind\":\"Source\",\"side\":\"Right\",\"along\":0.75}],\"data\":\"Sum\"}],\"edges\":[{\"id\":3,\"from\":{\"node\":1,\"handle\":2},\"to\":{\"node\":2,\"handle\":1},\"data\":{\"width\":7}}]}"
+
+/// What a node gets that says nothing about options.
+priv const PLAIN: str = "{\"locked\":false,\"hidden\":false,\"z\":0,\"resize\":null}"
 
 /// The graph of [[V1]]. A removed node has used up the id 4.
 priv fn example() -> Editor<Kind, Wire> fails { BadNode, Rejected, UnknownNode } {
@@ -35,10 +38,14 @@ priv fn refused(move doc: Document<Kind, Wire>, want: BadDocument) -> bool {
 test "saving and loading keep everything, also as text" {
     let e = example()?
     let text = std.json.encode(e.save())
-    assert text == V1
+    let now = V1.replace("\"data\":{\"Number", "\"options\":X,\"data\":{\"Number").replace("\"data\":\"Sum", "\"options\":X,\"data\":\"Sum").replace("X", PLAIN)
+    assert text == now
     let f = Editor.new<Kind, Wire>()
     f.load(read_document<Kind, Wire>(text)?)?
-    assert std.json.encode(f.save()) == V1
+    assert std.json.encode(f.save()) == now
+    let old = Editor.new<Kind, Wire>()
+    old.load(read_document<Kind, Wire>(V1)?)?
+    assert std.json.encode(old.save()) == now
     assert f.nodes[0].at.x.to_bits() == e.nodes[0].at.x.to_bits() && f.nodes[0].data == e.nodes[0].data
     assert f.viewport == e.viewport && f.edges[0].data.width == 7
 }
@@ -190,3 +197,16 @@ test "text that is no document names the place" {
 }
 
 priv fn read_or_bad(text: str) -> bool { bad_at(text) is .Some(_) }
+
+test "options are saved, and wrong limits are refused" {
+    let e = example()?
+    let (a, b) = (e.nodes[0].id, e.nodes[1].id)
+    e.set_options(a, Options { locked: true, z: -3, resize: .Some(Limits { min: Size { w: 10.0, h: 5.0 }, max: .Some(BOX), keep_ratio: true }) })?
+    e.set_options(b, Options { hidden: true })?
+    let f = Editor.new<Kind, Wire>()
+    f.load(read_document<Kind, Wire>(std.json.encode(e.save()))?)?
+    assert f.nodes[0].options == e.nodes[0].options && f.nodes[1].options == e.nodes[1].options && f.nodes[1].options.hidden
+    let doc = e.save()
+    doc.nodes[0].options.resize = .Some(Limits { min: BOX, max: .Some(Size { w: 99.0, h: 40.0 }) })
+    assert refused(move doc, .Node { id: a, why: .Limits })
+}

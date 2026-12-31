@@ -1,0 +1,35 @@
+/// Which node lies on top.
+namespace clotho
+
+/// The nodes that show, from bottom to top. The order that [[nodes]] draws them in.
+pub fn Flow.order<N, E>(f: Flow<N, E>) -> Vec<clotho_core.NodeId> { [f.editor.nodes()[i].id for i in stack(f)] }
+
+/// Places in the list of nodes, from bottom to top and without hidden ones.
+priv fn stack<N, E>(f: Flow<N, E>) -> Vec<u64> {
+    let nodes = f.editor.nodes()
+    let keys: Vec<(bool, i32, u64)> = Vec.with_capacity<(bool, i32, u64)>(nodes.len())
+    for i in 0..nodes.len() {
+        let o = nodes[i].options
+        if o.hidden { continue }
+        let lifted = f.lift_selected && f.editor.is_node_selected(nodes[i].id)
+        keys.push((lifted, o.z, i))
+    }
+    if !is_flat(f) { keys.sort_by_key { k => k } }
+    [k.2 for k in keys]
+}
+
+/// Whether the nodes lie in the order in which they were added.
+priv fn is_flat<N, E>(f: Flow<N, E>) -> bool {
+    if f.lift_selected { return false }
+    for n in f.editor.nodes() { if n.options.z != 0 { return false } }
+    true
+}
+
+/// Whether `a` lies below `b`.
+priv fn lies_below<N, E>(f: Flow<N, E>, a: clotho_core.Node<N>, b: clotho_core.Node<N>) -> bool {
+    if f.lift_selected {
+        let (x, y) = (f.editor.is_node_selected(a.id), f.editor.is_node_selected(b.id))
+        if x != y { return y }
+    }
+    if a.options.z != b.options.z { a.options.z < b.options.z } else { a.id < b.id }
+}

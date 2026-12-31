@@ -38,6 +38,8 @@ struct App {
     closed: Option<clotho_core.NodeId>
     /// Shows the minimap at the bottom right of canvas A and the buttons at the bottom left.
     parts: bool
+    /// Shows a toolbar with two buttons, 100 by 24, at this node.
+    tools: Option<(clotho_core.NodeId, clotho_core.Side)>
 }
 
 enum AppMsg {
@@ -67,7 +69,15 @@ fn draw(s: App, mut v: ui.View<AppMsg>) {
         v.button_box("side", "Side", .Fixed(SIDE), .Fill, ui.StyleId.none(), AppMsg.Side)
         canvas_with(s.a, mut v, "a", AREA, { m => AppMsg.A(m) }, { e => edge_look(s, e) }) { mut v =>
             for e in s.a.editor.edges() { edge_extras(s, mut v, e) }
-            for n in s.a.editor.nodes() { node(s.a, mut v, AREA, n, { m => AppMsg.A(m) }) { mut v, n, move look => body(mut v, n, look) } }
+            nodes(s.a, mut v, AREA, { m => AppMsg.A(m) }) { mut v, n, move look => body(mut v, n, look) }
+            if s.tools is .Some((id, side)) {
+                toolbar(s.a, mut v, AREA, id, side) { mut v =>
+                    v.row("bar", ui.Box { w: .Hug, h: .Hug, gap: 20.0 }) { mut v =>
+                        v.button_box("one", "One", .Fixed(40.0), .Fixed(24.0), ui.StyleId.none(), AppMsg.Press { id })
+                        v.button_box("two", "Two", .Fixed(40.0), .Fixed(24.0), ui.StyleId.none(), AppMsg.Side)
+                    }
+                }
+            }
             if s.parts {
                 minimap(s.a, mut v, AREA, .BottomRight, { m => AppMsg.A(m) })
                 controls(s.a, mut v, AREA, .BottomLeft, { m => AppMsg.A(m) })
@@ -106,7 +116,7 @@ fn Rig.new() -> Rig {
     let theme = ui.Theme.dark()
     let w = ui.Scene.open<AppMsg>(4096, 1200.0, 600.0)
     w.prefer(.Instant)
-    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], cut: [], way: [], side: 0, changes: [], events: [], asked: 0, closed: .None, parts: false }
+    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], cut: [], way: [], side: 0, changes: [], events: [], asked: 0, closed: .None, parts: false, tools: .None }
     Rig { s: move s, w: move w, sh: ui.Window.headless(.Dark) }
 }
 

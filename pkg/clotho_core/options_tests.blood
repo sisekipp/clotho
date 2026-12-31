@@ -1,0 +1,93 @@
+/// The scenarios about options of nodes in the spec `graph-model`.
+namespace clotho_core
+
+priv fn three() -> (Editor<Label, str>, NodeId, NodeId, NodeId) {
+    let e = Editor.new<Label, str>()
+    let a = add(mut e, "a", 0.0)
+    let b = add(mut e, "b", 200.0)
+    let c = add(mut e, "c", 400.0)
+    let _ = e.connect(out(a), into(b), "ab") catch { _ => EdgeId { raw: 0 } }
+    let _ = e.connect(out(b), into(c), "bc") catch { _ => EdgeId { raw: 0 } }
+    (move e, a, b, c)
+}
+
+test "a new node has plain options, and undo takes all changes back at once" {
+    let (e, a, _b, _c) = three()
+    assert e.nodes[0].options == Options { locked: false, hidden: false, z: 0, resize: .None }
+    let steps = e.history.undo.len()
+    e.set_options(a, Options { locked: true, hidden: true })?
+    e.set_options(a, Options { locked: true, hidden: true })?
+    assert e.history.undo.len() == steps + 1 && e.nodes[0].options.hidden
+    assert e.undo() && e.nodes[0].options == Options {}
+}
+
+test "the program can change a locked node, and deleting the selection leaves it" {
+    let (e, a, b, _c) = three()
+    e.set_options(a, Options { locked: true })?
+    e.move_node(a, at(5.0, 5.0))?
+    e.resize_node(a, Size { w: 7.0, h: 7.0 })?
+    assert e.nodes[0].at == at(5.0, 5.0) && e.nodes[0].size.w == 7.0
+    e.select_node(a)?
+    assert !e.remove_selected()
+    e.select_node(b)?
+    assert e.remove_selected() && e.nodes.len() == 2 && e.nodes[0].id == a && e.edges.is_empty()
+    e.remove_node(a)?
+    assert e.nodes.len() == 1
+}
+
+test "limits must make sense" {
+    let (e, a, _b, _c) = three()
+    let low = Size { w: 10.0, h: 10.0 }
+    for l in [
+        Limits { min: Size { w: -1.0, h: 1.0 } }
+        Limits { min: Size { w: std.f32.INFINITY, h: 1.0 } }
+        Limits { min: low, max: .Some(Size { w: 20.0, h: 9.0 }) }
+    ] {
+        let refused = false
+        e.set_options(a, Options { resize: .Some(l) }) catch { BadNode.Limits => { refused = true }, _ => {} }
+        assert refused && e.nodes[0].options == Options {}
+    }
+    e.set_options(a, Options { resize: .Some(Limits { min: low, max: .Some(low) }) })?
+}
+
+test "bringing to the front keeps the order among the nodes" {
+    let (e, a, b, c) = three()
+    let d = add(mut e, "d", 600.0)
+    let steps = e.history.undo.len()
+    assert e.bring_to_front([b, a])? && e.stacked() == [c, d, a, b]
+    assert !e.bring_to_front([b])? && e.history.undo.len() == steps + 1
+    assert e.send_to_back([b, d])? && e.stacked() == [d, b, c, a]
+    assert e.bring_to_front([d])? && e.stacked() == [b, c, a, d]
+    assert !e.bring_to_front([])? && !e.bring_to_front([a, b, c, d])?
+    while e.history.undo.len() > steps { assert e.undo() }
+    assert e.stacked() == [a, b, c, d] && e.nodes[1].options.z == 0
+}
+
+test "a hidden node leaves the selection and stays in the graph" {
+    let (e, _a, b, _c) = three()
+    e.select_all()
+    e.set_options(b, Options { hidden: true })?
+    assert e.selected_nodes().len() == 2 && e.selected_edges().is_empty() && e.nodes.len() == 3 && e.edges.len() == 2
+    e.select_node(b)?
+    e.select_all()
+    e.select_edge(e.edges[0].id)?
+    assert e.selected_nodes().len() == 2 && e.selected_edges().is_empty()
+    e.select_in(Rect { x: -10.0, y: -10.0, w: 1000.0, h: 1000.0 }, .Touching)
+    assert e.selected_nodes().len() == 2 && e.selected_edges().is_empty()
+    assert e.remove_selected() && e.nodes.len() == 1 && e.nodes[0].id == b
+    // Hiding again by undo and redo also takes it out of the selection.
+    assert e.undo() && e.undo()
+    e.select_all()
+    assert e.redo() && e.selected_nodes().len() == 2
+}
+
+test "bounds, visible nodes and layout skip hidden nodes" {
+    let (e, _a, _b, c) = three()
+    e.move_node(c, at(9000.0, 9000.0))?
+    e.set_options(c, Options { hidden: true })?
+    assert e.bounds() == .Some(Rect { x: 0.0, y: 0.0, w: 300.0, h: 40.0 })
+    assert e.visible_nodes(Size { w: 99999.0, h: 99999.0 }).len() == 2
+    e.move_node(e.nodes[1].id, at(20.0, 300.0))?
+    assert e.arrange(Layout {}) && e.nodes[2].at == at(9000.0, 9000.0)
+    assert e.nodes[1].at.x == 180.0 && e.nodes[0].at.x == 0.0 && e.nodes[1].at.y < 40.0
+}

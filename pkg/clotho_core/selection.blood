@@ -22,30 +22,30 @@ pub fn Editor.is_node_selected<N, E>(e: Editor<N, E>, id: NodeId) -> bool { e.se
 /// Whether this edge is selected.
 pub fn Editor.is_edge_selected<N, E>(e: Editor<N, E>, id: EdgeId) -> bool { e.selected_edges.contains(id) }
 
-/// Adds a node to the selection.
+/// Adds a node to the selection, unless it is hidden.
 pub fn Editor.select_node<N, E>(mut e: Editor<N, E>, id: NodeId) fails { UnknownNode } {
-    if node_index(e.nodes, id) is .None { fail UnknownNode { id } }
-    let _ = e.selected_nodes.insert(id)
+    let i = index_of_node(e, id)?
+    if !e.nodes[i].options.hidden { let _ = e.selected_nodes.insert(id) }
 }
 
-/// Adds an edge to the selection.
+/// Adds an edge to the selection, unless one of its nodes is hidden.
 pub fn Editor.select_edge<N, E>(mut e: Editor<N, E>, id: EdgeId) fails { UnknownEdge } {
-    if edge_index(e.edges, id) is .None { fail UnknownEdge { id } }
-    let _ = e.selected_edges.insert(id)
+    let .Some(i) = edge_index(e.edges, id) else { fail UnknownEdge { id } }
+    if shows(e, e.edges[i]) { let _ = e.selected_edges.insert(id) }
 }
 
 /// Makes this node the whole selection.
 pub fn Editor.select_only_node<N, E>(mut e: Editor<N, E>, id: NodeId) fails { UnknownNode } {
-    if node_index(e.nodes, id) is .None { fail UnknownNode { id } }
+    let _ = index_of_node(e, id)?
     e.clear_selection()
-    let _ = e.selected_nodes.insert(id)
+    e.select_node(id)?
 }
 
 /// Makes this edge the whole selection.
 pub fn Editor.select_only_edge<N, E>(mut e: Editor<N, E>, id: EdgeId) fails { UnknownEdge } {
     if edge_index(e.edges, id) is .None { fail UnknownEdge { id } }
     e.clear_selection()
-    let _ = e.selected_edges.insert(id)
+    e.select_edge(id)?
 }
 
 /// Selects the node, or takes it out of the selection.
@@ -58,10 +58,10 @@ pub fn Editor.toggle_edge<N, E>(mut e: Editor<N, E>, id: EdgeId) fails { Unknown
     if !e.selected_edges.remove(id) { e.select_edge(id)? }
 }
 
-/// Selects every node and every edge.
+/// Selects every node and every edge that shows.
 pub fn Editor.select_all<N, E>(mut e: Editor<N, E>) {
-    for n in e.nodes { let _ = e.selected_nodes.insert(n.id) }
-    for x in e.edges { let _ = e.selected_edges.insert(x.id) }
+    for n in e.nodes { if !n.options.hidden { let _ = e.selected_nodes.insert(n.id) } }
+    for x in e.edges { if shows(e, x) { let _ = e.selected_edges.insert(x.id) } }
 }
 
 /// Selects nothing.
@@ -75,6 +75,7 @@ pub fn Editor.clear_selection<N, E>(mut e: Editor<N, E>) {
 pub fn Editor.select_in<N, E>(mut e: Editor<N, E>, area: Rect, reach: Reach) {
     e.clear_selection()
     for n in e.nodes {
+        if n.options.hidden { continue }
         let hit = match reach { .Inside => area.contains(n.rect()), .Touching => area.touches(n.rect()) }
         if hit { let _ = e.selected_nodes.insert(n.id) }
     }
@@ -83,10 +84,10 @@ pub fn Editor.select_in<N, E>(mut e: Editor<N, E>, area: Rect, reach: Reach) {
     }
 }
 
-/// Removes what is selected, and every edge on a selected node, as one step. Returns false if nothing
-/// is selected.
+/// Removes what is selected, except for locked nodes, and every edge on a removed node, as one step.
+/// Returns false if there is nothing to remove.
 pub fn Editor.remove_selected<N, E>(mut e: Editor<N, E>) -> bool {
-    let nodes = [n.id.raw for n in e.nodes if e.selected_nodes.contains(n.id)]
+    let nodes = [n.id.raw for n in e.nodes if e.selected_nodes.contains(n.id) && !n.options.locked]
     let edges = [x.id.raw for x in e.edges if e.selected_edges.contains(x.id)]
     if nodes.is_empty() && edges.is_empty() { return false }
     remove_all(mut e, move nodes, edges)
@@ -96,16 +97,16 @@ pub fn Editor.remove_selected<N, E>(mut e: Editor<N, E>) -> bool {
 /// The nodes that show in a view of size `area`, also those that only reach into it.
 pub fn Editor.visible_nodes<N, E>(e: Editor<N, E>, area: Size) -> Vec<NodeId> {
     let seen = e.viewport.rect_to_world(Rect { x: 0.0, y: 0.0, w: area.w, h: area.h })
-    [n.id for n in e.nodes if seen.touches(n.rect())]
+    [n.id for n in e.nodes if !n.options.hidden && seen.touches(n.rect())]
 }
 
-/// The smallest rectangle around all nodes, or `None` without nodes.
-pub fn Editor.bounds<N, E>(e: Editor<N, E>) -> Option<Rect> { bounds_if(e, { _n => true }) }
+/// The smallest rectangle around all nodes that are not hidden, or `None` without any.
+pub fn Editor.bounds<N, E>(e: Editor<N, E>) -> Option<Rect> { bounds_if(e, { n => !n.options.hidden }) }
 
 /// The smallest rectangle around the selected nodes, or `None` if none is selected.
 pub fn Editor.selected_bounds<N, E>(e: Editor<N, E>) -> Option<Rect> { bounds_if(e, { n => e.selected_nodes.contains(n.id) }) }
 
-/// Fits all nodes into a view of size `area`. See [[Viewport.fitted]].
+/// Fits all nodes that are not hidden into a view of size `area`. See [[Viewport.fitted]].
 pub fn Editor.fit_all<N, E>(mut e: Editor<N, E>, area: Size, padding: f32) {
     if e.bounds() is .Some(r) { e.viewport = e.viewport.fitted(r, area, padding) }
 }
@@ -121,4 +122,19 @@ priv fn bounds_if<N, E>(e: Editor<N, E>, keep: Node<N> -> bool) -> Option<Rect> 
         if keep(n) { all = .Some(if all is .Some(r) { r.union(n.rect()) } else { n.rect() }) }
     }
     all
+}
+
+/// Whether both nodes of the edge show.
+priv fn shows<N, E>(e: Editor<N, E>, x: Edge<E>) -> bool { !is_hidden(e, x.from.node) && !is_hidden(e, x.to.node) }
+
+priv fn is_hidden<N, E>(e: Editor<N, E>, id: NodeId) -> bool {
+    let .Some(i) = node_index(e.nodes, id) else { return true }
+    e.nodes[i].options.hidden
+}
+
+/// Takes a node and its edges out of the selection.
+priv fn deselect<N, E>(mut e: Editor<N, E>, id: NodeId) {
+    let _ = e.selected_nodes.remove(id)
+    if e.selected_edges.is_empty() { return }
+    for x in e.edges { if x.from.node == id || x.to.node == id { let _ = e.selected_edges.remove(x.id) } }
 }

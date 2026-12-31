@@ -42,6 +42,28 @@ pub struct Handle {
 @derive(Copy, Eq, Hash, Show, std.Json)
 pub struct Port { pub node: NodeId, pub handle: u32 }
 
+/// What the user may do with a node, and whether and where it shows. See [[Editor.set_options]].
+@derive(Copy, Eq, Show, std.Json)
+pub struct Options {
+    /// The user cannot move, resize or delete the node. The program can.
+    pub locked: bool = false
+    /// The node and its edges do not show, and only the program can reach them.
+    pub hidden: bool = false
+    /// Nodes with a higher number lie on top, and among equal ones those that were added later.
+    pub z: i32 = 0
+    /// Lets the user resize the node within these limits.
+    pub resize: Option<Limits> = Option.None
+}
+
+/// The sizes that the user can give a node.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Limits {
+    pub min: Size
+    pub max: Option<Size> = Option.None
+    /// Whether width and height keep their proportions.
+    pub keep_ratio: bool = false
+}
+
 /// A node with the application's own `data`.
 @derive(std.Json)
 pub struct Node<N> {
@@ -50,6 +72,7 @@ pub struct Node<N> {
     pub at: Point
     pub size: Size
     pub handles: Vec<Handle>
+    pub options: Options = Options {}
     pub data: N
 }
 
@@ -79,6 +102,8 @@ pub enum BadNode {
     SameHandle { id: u32 }
     /// This handle's `along` is not between 0 and 1.
     HandleOffSide { id: u32 }
+    /// A limit is negative or not finite, or the largest size is below the smallest.
+    Limits
 }
 
 /// Why two handles cannot be connected.
@@ -133,6 +158,12 @@ priv fn ends<N>(nodes: [Node<N>], self_links: bool, from: Port, to: Port) -> (u6
     if x.kind != .Source || y.kind != .Target { fail Rejected.WrongDirection }
     if a == b && !self_links { fail Rejected.SameNode }
     (a, x, b, y)
+}
+
+priv fn check_options(o: Options) fails { BadNode } {
+    let .Some(l) = o.resize else { return }
+    if !valid_size(l.min) { fail BadNode.Limits }
+    if l.max is .Some(m) { if !(valid_size(m) && m.w >= l.min.w && m.h >= l.min.h) { fail BadNode.Limits } }
 }
 
 priv fn check_geometry(at: Point, size: Size) fails { BadNode } {

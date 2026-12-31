@@ -1,0 +1,272 @@
+/// The scenarios of the specs `node-resize` and `node-toolbar`, and those about options in `node-canvas`.
+namespace clotho
+
+fn Rig.set(mut r: Rig, id: clotho_core.NodeId, o: clotho_core.Options) {
+    r.s.a.editor.set_options(id, o) catch { _ => {} }
+    r.frame()
+}
+
+fn Rig.box(r: Rig, id: clotho_core.NodeId) -> (f32, f32, f32, f32) {
+    let .Some(n) = r.s.a.editor.node(id) else { return (0.0, 0.0, 0.0, 0.0) }
+    (n.at.x, n.at.y, n.size.w, n.size.h)
+}
+
+fn free() -> clotho_core.Options { .{ resize: .Some(.{ min: .{ w: 40.0, h: 30.0 } }) } }
+
+fn picked(r: Rig) -> Vec<clotho_core.NodeId> { r.s.a.editor.selected_nodes() }
+
+fn undos(mut r: Rig) -> u64 {
+    let n: u64 = 0
+    let was = picked(r)
+    while r.s.a.editor.undo() { n += 1 }
+    while r.s.a.editor.redo() {}
+    for id in was { r.s.a.editor.select_node(id) catch { _ => {} } }
+    r.frame()
+    n
+}
+
+// Order
+
+test "clicks and drawing follow the order, and a text field keeps the keyboard" {
+    let r = Rig.new()
+    let a = r.add(100.0, 100.0, .Field { text: "ab" })?
+    let b = r.add(150.0, 120.0, .Button)?
+    r.click(170.0, 150.0, 0)
+    assert picked(r) == [b] && r.s.pressed.len() <= 1
+    let .Some(f) = r.w.rect_of(node_key(a).child("content").child("name")) else { assert false; return }
+    r.click(f.x - SIDE + 5.0, f.y + 5.0, 0)
+    r.event(ui.engine.EV_TEXT, 0, 0, 120)
+    let had = r.w.focused()
+    let _ = r.s.a.editor.bring_to_front([a])?
+    r.frame()
+    assert r.w.focused() == had && r.s.a.order() == [b, a]
+    r.event(ui.engine.EV_TEXT, 0, 0, 121)
+    let .Some(n) = r.s.a.editor.node(a) else { return }
+    assert n.data is .Field { text } && text.len() == 4
+    let pressed = r.s.pressed.len()
+    // The button of the lower node does not react through the upper one.
+    r.click(160.0, 155.0, 0)
+    assert picked(r) == [a] && r.s.pressed.len() == pressed
+}
+
+test "selected nodes lie on top if the program wants it, and the graph stays" {
+    let r = Rig.new()
+    let a = r.add(100.0, 100.0, .Plain)?
+    let b = r.add(150.0, 120.0, .Plain)?
+    let steps = undos(mut r)
+    r.s.a.lift_selected = true
+    r.click(120.0, 150.0, 0)
+    r.click(170.0, 150.0, 0)
+    assert picked(r) == [a] && r.s.a.order() == [b, a] && undos(mut r) == steps
+    r.click(400.0, 500.0, 0)
+    r.click(170.0, 150.0, 0)
+    assert picked(r) == [b]
+}
+
+// Locked and hidden nodes
+
+test "a locked node stays, and the others in the selection do not" {
+    let r = Rig.new()
+    let a = r.add(100.0, 100.0, .Plain)?
+    let b = r.add(300.0, 100.0, .Plain)?
+    r.set(a, .{ locked: true, ..free() })
+    r.drag(150.0, 150.0, 180.0, 170.0, 0)
+    assert r.at(a) == (100.0, 100.0) && r.s.a.editor.viewport.offset() == clotho_core.Point { x: 30.0, y: 20.0 }
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.click(150.0, 150.0, 0)
+    assert picked(r) == [a]
+    r.click(350.0, 150.0, CMD)
+    r.drag(350.0, 150.0, 350.0, 200.0, 0)
+    r.key(63235, 0)
+    assert r.at(a) == (100.0, 100.0) && r.at(b) == (305.0, 150.0) && picked(r).len() == 2
+    r.key(BACKSPACE, 0)
+    assert r.s.a.editor.node(a) is .Some(_) && r.s.a.editor.node(b) is .None
+    // Connecting still works.
+    let c = r.add(300.0, 300.0, .Plain)?
+    r.drag(200.0, 130.0, 300.0, 330.0, 0)
+    assert r.s.a.editor.edges().len() == 1 && r.s.a.editor.edges()[0].to.node == c
+}
+
+test "a hidden node and its edges are not there for the user" {
+    let r = Rig.new()
+    let a = r.add(100.0, 100.0, .Plain)?
+    let b = r.add(300.0, 100.0, .Plain)?
+    let _ = r.link(a, b)?
+    let below = r.add(320.0, 120.0, .Button)?
+    let _ = r.s.a.editor.send_to_back([below])?
+    let inks = r.sh.core.fb.runs.len()
+    r.set(b, .{ hidden: true })
+    assert r.drawn(b) is .None && r.s.a.order() == [below, a] && r.sh.core.fb.runs.len() < inks
+    r.click(250.0, 130.0, 0)
+    assert selection(r) == (0, 0)
+    r.click(330.0, 175.0, 0)
+    assert picked(r) == [below]
+    r.key(KEY_A, CMD)
+    assert selection(r) == (2, 0)
+    r.drag(200.0, 130.0, 302.0, 130.0, 0)
+    assert r.s.a.editor.edges().len() == 1 && r.s.events.len() == 1 && r.s.events[0] is .Dropped { .. }
+    r.set(b, .{})
+    r.click(250.0, 130.0, 0)
+    assert selection(r) == (0, 1)
+}
+
+// Resizing
+
+test "a corner and a side can be pulled at every zoom, each as one step" {
+    for zoom in [0.5f32, 1.0, 2.0] {
+        let r = Rig.new()
+        let id = r.add(50.0, 50.0, .Plain)?
+        r.set(id, free())
+        look_at(mut r, 0.0, 0.0, zoom)
+        r.click(100.0 * zoom, 100.0 * zoom, 0)
+        let steps = undos(mut r)
+        r.drag(150.0 * zoom, 110.0 * zoom, 190.0 * zoom, 130.0 * zoom, 0)
+        assert r.box(id) == (50.0, 50.0, 140.0, 80.0)
+        // Below the handle in the middle of the side.
+        r.drag(50.0 * zoom, 111.0 * zoom, 20.0 * zoom, 115.0 * zoom, 0)
+        assert r.box(id) == (20.0, 50.0, 170.0, 80.0) && undos(mut r) == steps + 2
+        r.drag(20.0 * zoom, 50.0 * zoom, 30.0 * zoom, 40.0 * zoom, 0)
+        assert r.box(id) == (30.0, 40.0, 160.0, 90.0)
+        assert is_at(r.drawn(id), 30.0 * zoom, 40.0 * zoom, 160.0 * zoom, 90.0 * zoom)
+    }
+}
+
+test "only a selected node that allows it can be resized" {
+    let r = Rig.new()
+    let id = r.add(50.0, 50.0, .Plain)?
+    r.set(id, free())
+    // Not selected: this drags the node.
+    r.drag(149.0, 109.0, 159.0, 109.0, 0)
+    assert r.box(id) == (60.0, 50.0, 100.0, 60.0) && picked(r) == [id]
+    r.set(id, .{})
+    r.drag(159.0, 109.0, 169.0, 109.0, 0)
+    assert r.box(id) == (70.0, 50.0, 100.0, 60.0)
+    r.set(id, .{ locked: true, ..free() })
+    r.drag(169.0, 109.0, 179.0, 109.0, 0)
+    assert r.box(id) == (70.0, 50.0, 100.0, 60.0)
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.set(id, free())
+    r.s.a.view_only = true
+    r.drag(169.0, 109.0, 179.0, 109.0, 0)
+    assert r.box(id) == (70.0, 50.0, 100.0, 60.0)
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.s.a.view_only = false
+    // The handle on the right side.
+    r.drag(170.0, 80.0, 250.0, 200.0, 0)
+    assert r.box(id) == (70.0, 50.0, 100.0, 60.0) && r.s.events[r.s.events.len() - 1] is .Dropped { .. }
+    // A click without a movement is a click.
+    r.click(170.0, 110.0, CMD)
+    assert picked(r).is_empty()
+}
+
+test "the size stays within its limits and keeps its proportions if asked" {
+    let r = Rig.new()
+    let id = r.add(100.0, 100.0, .Plain)?
+    r.set(id, .{ resize: .Some(.{ min: .{ w: 40.0, h: 30.0 }, max: .Some(.{ w: 150.0, h: 80.0 }) }) })
+    r.click(150.0, 150.0, 0)
+    r.drag(100.0, 150.0, 300.0, 150.0, 0)
+    assert r.box(id) == (160.0, 100.0, 40.0, 60.0)
+    r.drag(200.0, 160.0, 490.0, 390.0, 0)
+    assert r.box(id) == (160.0, 100.0, 150.0, 80.0)
+    let wide = r.add(100.0, 300.0, .Plain)?
+    r.s.a.editor.resize_node(wide, .{ w: 100.0, h: 50.0 })?
+    r.set(wide, .{ resize: .Some(.{ min: .{ w: 40.0, h: 10.0 }, keep_ratio: true }) })
+    r.click(150.0, 340.0, 0)
+    r.drag(200.0, 345.0, 300.0, 345.0, 0)
+    assert r.box(wide) == (100.0, 300.0, 200.0, 100.0)
+    r.drag(300.0, 400.0, 100.0, 300.0, 0)
+    assert r.box(wide) == (100.0, 300.0, 40.0, 20.0)
+}
+
+test "the new size shows at once, and Escape takes it back" {
+    let r = Rig.new()
+    let id = r.add(100.0, 100.0, .Plain)?
+    let b = r.add(400.0, 300.0, .Plain)?
+    let _ = r.link(id, b)?
+    r.set(id, free())
+    r.click(150.0, 150.0, 0)
+    let steps = undos(mut r)
+    r.down(200.0, 160.0, 0)
+    r.to(210.0, 170.0)
+    r.to(230.0, 200.0)
+    assert is_at(r.drawn(id), 100.0, 100.0, 130.0, 100.0) && r.box(id) == (100.0, 100.0, 100.0, 60.0)
+    let .Some((from, _)) = ends(r.s.a, r.s.a.editor.edges()[0]) else { assert false; return }
+    assert from.at == clotho_core.Point { x: 230.0, y: 150.0 }
+    r.key(ESCAPE, 0)
+    r.up(230.0, 200.0)
+    assert r.box(id) == (100.0, 100.0, 100.0, 60.0) && undos(mut r) == steps && is_at(r.drawn(id), 100.0, 100.0, 100.0, 60.0)
+}
+
+test "moved sides snap to the grid, and the others stay off it" {
+    let r = Rig.new()
+    let id = r.add(103.0, 107.0, .Plain)?
+    r.set(id, free())
+    r.s.a.grid = .Some(Grid {})
+    r.click(150.0, 150.0, 0)
+    r.drag(203.0, 155.0, 235.0, 158.0, 0)
+    assert r.box(id) == (103.0, 107.0, 137.0, 60.0)
+    r.drag(103.0, 107.0, 78.0, 128.0, 0)
+    assert r.box(id) == (80.0, 120.0, 160.0, 47.0)
+}
+
+// Toolbar
+
+test "a toolbar sits next to each side and keeps its size at every zoom" {
+    let r = Rig.new()
+    let id = r.add(200.0, 200.0, .Plain)?
+    for zoom in [1.0f32, 0.5] {
+        look_at(mut r, 0.0, 0.0, zoom)
+        let (x, y, w, h) = (200.0 * zoom, 200.0 * zoom, 100.0 * zoom, 60.0 * zoom)
+        let spots: [(clotho_core.Side, f32, f32); 4] = [
+            (.Top, x + w * 0.5 - 50.0, y - 34.0), (.Bottom, x + w * 0.5 - 50.0, y + h + 10.0)
+            (.Left, x - 110.0, y + h * 0.5 - 12.0), (.Right, x + w + 10.0, y + h * 0.5 - 12.0)
+        ]
+        for s in spots {
+            r.s.tools = .Some((id, s.0))
+            r.frame()
+            let at = tools_at(r, id)
+            assert is_at(at, s.1, s.2, 100.0, 24.0)
+        }
+    }
+}
+
+fn tools_at(r: Rig, id: clotho_core.NodeId) -> Option<ui.Rect> {
+    let .Some(b) = r.w.rect_of(ui.key("root").child("a").child("toolbar").index(id.to_u64()).child("room").child("tools")) else { return .None }
+    .Some(ui.Rect { x: b.x - SIDE, ..b })
+}
+
+test "a toolbar follows its node, and disappears with it" {
+    let r = Rig.new()
+    let id = r.add(200.0, 200.0, .Plain)?
+    r.s.tools = .Some((id, .Top))
+    r.frame()
+    r.down(250.0, 250.0, 0)
+    r.to(260.0, 250.0)
+    r.to(280.0, 260.0)
+    assert is_at(tools_at(r, id), 230.0, 176.0, 100.0, 24.0)
+    r.up(280.0, 260.0)
+    look_at(mut r, 0.0, -205.0, 1.0)
+    assert tools_at(r, id) is .None
+    look_at(mut r, 0.0, 0.0, 1.0)
+    r.set(id, .{ hidden: true })
+    assert tools_at(r, id) is .None
+    r.s.a.editor.remove_node(id)?
+    r.frame()
+    assert tools_at(r, id) is .None
+}
+
+test "a toolbar keeps presses to itself" {
+    let r = Rig.new()
+    let a = r.add(200.0, 200.0, .Plain)?
+    let _ = r.add(210.0, 130.0, .Plain)?
+    r.click(250.0, 250.0, 0)
+    r.s.tools = .Some((a, .Top))
+    r.frame()
+    // Between the buttons, then on the first, then next to them.
+    r.click(250.0, 178.0, 0)
+    assert picked(r) == [a]
+    r.click(220.0, 178.0, 0)
+    assert picked(r) == [a] && r.s.pressed == [a]
+    r.click(250.0, 140.0, 0)
+    assert picked(r) != [a]
+}

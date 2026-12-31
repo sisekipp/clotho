@@ -27,13 +27,14 @@ pub fn edge_label<M: std.Storable, N, E>(
         let slot = v.open_row_at("label", e.id.to_u64(), hung(r.x + r.w, r.y + r.h))
         let scaled = v.style(ui.Style { scale: zoom / q, anchor_x: 1.0, anchor_y: 1.0 })
         let frame = v.open_stack("frame", ui.Box { style: scaled, w: .Fixed(size.w * q), h: .Fixed(size.h * q) })
-        body(mut v, e, move Look { selected: f.editor.is_edge_selected(e.id), zoom, q })
+        body(mut v, e, move Look { selected: f.editor.is_edge_selected(e.id), zoom, size, q })
         v.end(move frame)
         v.end(move slot)
     }
     // A node above the label is no control for `ui` either, so a press on it would reach the label.
     let covers = v.open_stack_at("label-covers", e.id.to_u64(), ui.Box { w: .Fill, h: .Fill })
     for n in f.editor.nodes() {
+        if n.options.hidden { continue }
         let over = Through { node: .Some(n.id), label: .Some(e.id), canvas: own.canvas }
         let at = f.node_rect(n)
         if (shows && at.touches(r)) || f.through == .Some(over) { pane(f, mut v, "pane", n.id.to_u64(), area, at, over, wrap) }

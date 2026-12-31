@@ -55,9 +55,7 @@ enum Msg {
 fn draw(s: State, mut v: ui.View<Msg>) {
     let area = clotho_core.Size { w: v.width(), h: v.height() }
     clotho.canvas(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }) { mut v =>
-        for n in s.flow.editor.nodes() {
-            clotho.node(s.flow, mut v, area, n, { m => Msg.Flow(m) }) { mut v, n, move look => card(mut v, n, look) }
-        }
+        clotho.nodes(s.flow, mut v, area, { m => Msg.Flow(m) }) { mut v, n, move look => card(mut v, n, look) }
     }
 }
 
@@ -152,6 +150,31 @@ clotho.edge_paint(s.flow, mut v, area, e, look_of(e)) { mut c, path, _time =>
 
 To move an end of an edge, click the edge and drag its end to another handle. Your rule from `Flow.update` is asked as for a new edge. In
 your own code, it is `s.flow.editor.reconnect(id, from, to)?`, which keeps the edge with its id and data.
+
+### Locking, hiding, order and size
+
+Every node has options. They can be undone and are saved with the graph:
+
+```blood
+s.flow.editor.set_options(id, clotho_core.Options { locked: true })?    // the user cannot move, resize or delete it
+s.flow.editor.set_options(id, clotho_core.Options { hidden: true })?    // it and its edges do not show
+s.flow.editor.set_options(id, clotho_core.Options {                     // the user can pull at its corners and sides
+    resize: .Some(clotho_core.Limits { min: .{ w: 120.0, h: 60.0 } })
+})?
+let _ = s.flow.editor.bring_to_front([id])?                             // or send_to_back
+```
+
+To change one option and keep the others, write `Options { locked: true, ..n.options }`. Locking binds the user only: your program can
+still move the node. While the user resizes a node, `look.size` in its content is the size that shows. With `s.flow.lift_selected = true`, selected nodes
+lie on top without a change to the graph.
+
+A toolbar next to a node keeps its size at every zoom. Call it after `clotho.nodes`, for as long as it should show:
+
+```blood
+clotho.toolbar(s.flow, mut v, area, id, .Top) { mut v =>
+    v.button("remove", "Remove", Msg.Remove { id })
+}
+```
 
 ### Clicks, hovering and keys
 
@@ -263,7 +286,7 @@ file dialogs on macOS and in the browser.
 | [**Copying and grid**](openspec/changes/archive/2026-12-30-copy-and-grid/proposal.md) | Copy and paste nodes, a grid, and snapping to it | [Done](docs/canvas.md#copying-and-grid) |
 | [**Edges**](openspec/changes/edge-looks/proposal.md) | Shapes, arrowheads, labels, a look of its own, own drawing, reconnecting | [Done](docs/canvas.md#edges) |
 | [**Input**](openspec/changes/more-input/proposal.md) | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | [Done](docs/canvas.md#input) |
-| [**Nodes**](openspec/changes/node-options/proposal.md) | Resize with the mouse, toolbar, lock or hide single nodes, bring to front | Planned |
+| [**Nodes**](openspec/changes/node-options/proposal.md) | Resize with the mouse, toolbar, lock or hide single nodes, bring to front | [Done](docs/canvas.md#nodes) |
 | **Size from the content** | Nodes that grow with what is in them. Blood's `ui` [has to report sizes first](openspec/changes/node-options/design.md#7-no-size-from-the-content-yet) | Later |
 | **Groups** | Nodes inside of nodes that move together | Later |
 | **Accessibility** | Reach nodes and edges with the keyboard and a screen reader | Later |

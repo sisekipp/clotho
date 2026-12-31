@@ -1,0 +1,39 @@
+/// Controls next to a node.
+namespace clotho
+
+/// Between a node and its toolbar, in view points.
+priv const TOOLBAR_GAP: f32 = 10.0
+
+/// Draws `body` next to the middle of a side of a node. It is as large as what is in it, at every zoom. Call
+/// it in the body of a [[canvas]], after the nodes, with the same `area`, for as long as it should show. Draws
+/// nothing if the node is hidden or gone, or if that place is outside of `area`.
+@inline
+pub fn toolbar<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, id: clotho_core.NodeId, side: clotho_core.Side, body: |mut ui.View<M>| -> ()) {
+    let .Some((end, place)) = toolbar_place(f, area, id, side) else { return }
+    let slot = v.open_row_at("toolbar", id.to_u64(), hung(end.x, end.y))
+    defer v.end(move slot)
+    let room = v.open_row("room", place)
+    defer v.end(move room)
+    let tools = v.open_row("tools", ui.Box { w: .Hug, h: .Hug })
+    body(mut v)
+    v.end(move tools)
+    // Nothing below reacts to a press between two buttons.
+    v.on_input_masked(ui.InputMask.of(.Down)) { move _ev => .Take }
+}
+
+/// The canvas can end next to the node, and `ui` squeezes what does not fit. So the box that holds the
+/// controls is as large as the canvas, and starts, ends or has its middle next to the node.
+priv fn toolbar_place<N, E>(f: Flow<N, E>, area: clotho_core.Size, id: clotho_core.NodeId, side: clotho_core.Side) -> Option<(clotho_core.Point, ui.Box)> {
+    let .Some(n) = f.editor.node(id) else { return .None }
+    if n.options.hidden { return .None }
+    let at = plus(handle_at(f.node_rect(n), clotho_core.Handle { id: 0, kind: .Source, side }), outward(side), TOOLBAR_GAP)
+    if !(at.x > 0.0 && at.y > 0.0 && at.x < area.w && at.y < area.h) { return .None }
+    let (w, h) = (area.w * 2.0, area.h * 2.0)
+    let (x, y, justify, align): (f32, f32, ui.Justify, ui.Align) = match side {
+        .Top => (at.x - area.w, at.y - h, .Center, .End)
+        .Bottom => (at.x - area.w, at.y, .Center, .Start)
+        .Left => (at.x - w, at.y - area.h, .End, .Center)
+        .Right => (at.x, at.y - area.h, .Start, .Center)
+    }
+    .Some((.{ x: x + w, y: y + h }, ui.Box { w: .Fixed(w), h: .Fixed(h), justify, align }))
+}
