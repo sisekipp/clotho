@@ -8,7 +8,7 @@ pub struct Look {
     /// How many view points a world unit takes. For decisions such as leaving out text that is too
     /// small to read. For sizes, use [[Look.px]].
     pub zoom: f32
-    /// The size of the node or label in world units. Not that in the graph while the user resizes the node.
+    /// The size of the node or label in world units, and of a group that of its title. Not that in the graph while the user resizes the node.
     pub size: clotho_core.Size
     priv q: f32
 }
@@ -28,6 +28,7 @@ pub fn canvas_with<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: cl
     let back = v.style(ui.Style { bg: .Some(f.colors.background), clip_children: true })
     let root = v.open_stack(key, ui.Box { style: back, w: .Fixed(area.w), h: .Fixed(area.h) })
     draw_grid(f, mut v, area)
+    draw_groups(f, mut v, area)
     edges(f, mut v, area, look)
     body(mut v)
     overlay(f, mut v, area, look)
@@ -52,31 +53,47 @@ pub fn canvas_with<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: cl
 }
 
 /// All nodes of the canvas from bottom to top, each with whatever `body` draws in a box of the node's size.
+/// Of a group, the canvas has drawn the box already, and `body` draws only the title, in a strip at the top.
 /// Give it the same `area` and `wrap` as the [[canvas]].
 @inline
 pub fn nodes<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
-    let as_added = is_flat(f)
     let order = stack(f)
-    for i in order { one_node(f, mut v, area, f.editor.nodes()[i], as_added, wrap, body) }
+    // What the program has drawn in the nodes below.
+    let below: Vec<clotho_core.Rect> = Vec.with_capacity<clotho_core.Rect>(order.len())
+    for i in order {
+        let n = f.editor.nodes()[i]
+        let at = world_rect(f, n)
+        if is_near(f, at, area) { one_node(f, mut v, area, n, at, touches_any(at, below), wrap, body) }
+        below.push(title_of(n, at))
+    }
 }
 
 /// One node, for programs that do not draw all of them the same way. Call it in the order of [[Flow.order]]:
 /// clicks go to the node that is on top there. Draws nothing if the node is hidden or outside of `area`. Give it the same `area` and `wrap` as the [[canvas]].
 @inline
 pub fn node<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
-    one_node(f, mut v, area, n, is_flat(f), wrap, body)
+    let at = world_rect(f, n)
+    if is_visible(f, n) && is_near(f, at, area) { one_node(f, mut v, area, n, at, covers(f, n, at), wrap, body) }
 }
 
-/// `as_added` says that no node was moved up or down in the order.
+/// Whether any of this place in world units is inside of the canvas.
+priv fn is_near<N, E>(f: Flow<N, E>, at: clotho_core.Rect, area: clotho_core.Size) -> bool {
+    let r = f.editor.viewport.rect_to_view(at)
+    r.x + r.w > 0.0 && r.y + r.h > 0.0 && r.x < area.w && r.y < area.h
+}
+
+priv fn touches_any(r: clotho_core.Rect, others: [clotho_core.Rect]) -> bool {
+    for x in others { if r.touches(x) { return true } }
+    false
+}
+
+/// A node at the place `at` in world units. `over` says whether it lies on top of another one.
 @inline
-priv fn one_node<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, as_added: bool, wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
-    if n.options.hidden { return }
-    let at = world_rect(f, n)
+priv fn one_node<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, at: clotho_core.Rect, over: bool, wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
     let size = clotho_core.Size { w: at.w, h: at.h }
     let r = f.editor.viewport.rect_to_view(at)
-    if r.x + r.w <= 0.0 || r.y + r.h <= 0.0 || r.x >= area.w || r.y >= area.h { return }
     let through = Through { node: .Some(n.id), label: .None, canvas: v.scope_id() }
-    if f.through == .Some(through) || covers(f, n, as_added) {
+    if f.through == .Some(through) || over {
         pane(f, mut v, "pane", n.id.to_u64(), area, r, through, wrap)
     }
     let zoom = f.editor.viewport.zoom()
@@ -88,8 +105,9 @@ priv fn one_node<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: 
     let frame = v.open_stack("node", ui.Box { style: scaled, w: .Fixed(size.w * q), h: .Fixed(size.h * q) })
     defer v.end(move frame)
     let selected = f.editor.is_node_selected(n.id)
-    let content = v.open_col("content", ui.Box { w: .Fixed(size.w * q), h: .Fixed(size.h * q) })
-    body(mut v, n, move Look { selected, zoom, size, q })
+    let title = title_of(n, at)
+    let content = v.open_col("content", ui.Box { w: .Fixed(title.w * q), h: .Fixed(title.h * q) })
+    body(mut v, n, move Look { selected, zoom, size: .{ w: title.w, h: title.h }, q })
     v.end(move content)
     trim(f, mut v, n, size, q, selected)
 }
@@ -121,20 +139,11 @@ priv fn over_label<N, E>(f: Flow<N, E>, label: Option<clotho_core.EdgeId>, insid
     .Some(.OverLabel { edge: if inside { label } else { .None } })
 }
 
-/// Whether the node lies on top of another one. Runs for every visible node against all below it, so
-/// it stays in world units and looks up only near nodes in the drag.
-priv fn covers<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>, as_added: bool) -> bool {
-    let r = world_rect(f, n)
-    let near = r
-    if f.gesture is .Drag { by, .. } {
-        let (dx, dy) = (std.f32.abs(by.x), std.f32.abs(by.y))
-        near = .{ x: r.x - dx, y: r.y - dy, w: r.w + dx * 2.0, h: r.h + dy * 2.0 }
-    }
-    let resized: Option<clotho_core.NodeId> = if f.gesture is .Resize { id, .. } { .Some(id) } else { .None }
+/// Whether a node at `r` lies on top of what the program has drawn in another one. For all nodes, [[nodes]]
+/// finds out faster.
+priv fn covers<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>, r: clotho_core.Rect) -> bool {
     for below in f.editor.nodes() {
-        if as_added && below.id == n.id { return false }
-        if !near.touches(below.rect()) && resized != .Some(below.id) { continue }
-        if !below.options.hidden && lies_below(f, below, n) && r.touches(world_rect(f, below)) { return true }
+        if r.touches(title_of(below, world_rect(f, below))) && is_visible(f, below) && lies_below(f, below, n) { return true }
     }
     false
 }

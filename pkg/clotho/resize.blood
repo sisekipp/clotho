@@ -38,6 +38,13 @@ priv fn pulled_to<N, E>(f: Flow<N, E>, id: clotho_core.NodeId, grip: Grip, from:
     let most = l.max ?? clotho_core.Size { w: std.f32.INFINITY, h: std.f32.INFINITY }
     // Where the moving sides are now, on the grid if nodes snap to it.
     let edge = f.snapped(.{ x: (if grip.x < 0 { from.x } else { from.x + from.w }) + by.x, y: (if grip.y < 0 { from.y } else { from.y + from.h }) + by.y })
+    let room = bounds_of(f, n)
+    if room is .Some(b) {
+        // The sides stay in the group. The one that follows the proportions grows to the right or down.
+        edge = .{ x: std.f32.max(b.x, std.f32.min(b.x + b.w, edge.x)), y: std.f32.max(b.y, std.f32.min(b.y + b.h, edge.y)) }
+        most.w = std.f32.min(most.w, if grip.x < 0 { from.x + from.w - b.x } else { b.x + b.w - from.x })
+        most.h = std.f32.min(most.h, if grip.y < 0 { from.y + from.h - b.y } else { b.y + b.h - from.y })
+    }
     let w = if grip.x == 0 || by.x == 0.0 { from.w } else if grip.x < 0 { from.x + from.w - edge.x } else { edge.x - from.x }
     let h = if grip.y == 0 || by.y == 0.0 { from.h } else if grip.y < 0 { from.y + from.h - edge.y } else { edge.y - from.y }
     if l.keep_ratio && from.w > 0.0 && from.h > 0.0 {

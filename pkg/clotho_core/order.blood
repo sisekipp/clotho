@@ -1,16 +1,48 @@
 /// Which node lies on top of which.
 namespace clotho_core
 
-/// All nodes from bottom to top, also hidden ones.
-pub fn Editor.stacked<N, E>(e: Editor<N, E>) -> Vec<NodeId> {
-    let keys = [(n.options.z, n.id) for n in e.nodes]
-    // Without a number, this is the order in which they were added, and sorted already.
-    for k in keys { if k.0 != 0 { keys.sort_by_key { k => k }; break } }
-    [k.1 for k in keys]
+/// All nodes from bottom to top, also hidden ones. What is in a group comes directly after it.
+pub fn Editor.stacked<N, E>(e: Editor<N, E>) -> Vec<NodeId> { [e.nodes[i].id for i in e.stacked_by({ _n => false })] }
+
+/// As [[Editor.stacked]], but as places in [[Editor.nodes]], and with the nodes for which `lifted` is true on
+/// top of the others in the same group.
+pub fn Editor.stacked_by<N, E>(e: Editor<N, E>, lifted: Node<N> -> bool) -> Vec<u64> {
+    let keys: Vec<(bool, i32, u64)> = Vec.with_capacity<(bool, i32, u64)>(e.nodes.len())
+    let (flat, grouped) = (true, false)
+    for i in 0..e.nodes.len() {
+        let up = lifted(e.nodes[i])
+        if up || e.nodes[i].options.z != 0 { flat = false }
+        if e.nodes[i].parent is .Some(_) { grouped = true }
+        keys.push((up, e.nodes[i].options.z, i))
+    }
+    // Without numbers, this is the order in which they were added, and sorted already.
+    if !flat { keys.sort_by_key { k => k } }
+    if !grouped { return [k.2 for k in keys] }
+    let none = e.nodes.len()
+    // The first child of each node and the next one after it. The last place is for nodes in no group.
+    let first = [none for _i in 0..none + 1]
+    let next = [none for _i in 0..none]
+    for back in 0..none {
+        let i = keys[none - 1 - back].2
+        let up = none
+        if e.nodes[i].parent is .Some(p) { up = node_index(e.nodes, p) ?? none }
+        next[i] = first[up]
+        first[up] = i
+    }
+    let out: Vec<u64> = Vec.with_capacity<u64>(none)
+    let todo: Vec<u64> = []
+    if first[none] != none { todo.push(first[none]) }
+    while todo.try_pop() is .Some(i) {
+        out.push(i)
+        if next[i] != none { todo.push(next[i]) }
+        if first[i] != none { todo.push(first[i]) }
+    }
+    out
 }
 
-/// Puts these nodes on top of all others, and keeps the order among them. This is one step for undo, or
-/// part of the open group. Returns false if they are on top already.
+/// Puts these nodes on top of all others in the same group, and keeps the order among them. A group takes
+/// what is in it along. This is one step for undo, or part of the open group of edits. Returns false if they
+/// are on top already.
 pub fn Editor.bring_to_front<N, E>(mut e: Editor<N, E>, ids: [NodeId]) -> bool fails { UnknownNode } {
     restack(mut e, ids, true)?
 }
@@ -22,25 +54,29 @@ pub fn Editor.send_to_back<N, E>(mut e: Editor<N, E>, ids: [NodeId]) -> bool fai
 
 priv fn restack<N, E>(mut e: Editor<N, E>, ids: [NodeId], front: bool) -> bool fails { UnknownNode } {
     let chosen = Set.new<NodeId>()
+    let parents: Vec<Option<NodeId>> = []
     for id in ids {
-        let _ = index_of_node(e, id)?
+        let up = e.nodes[index_of_node(e, id)?].parent
         let _ = chosen.insert(id)
+        if !parents.contains(up) { parents.push(up) }
     }
     let order = e.stacked()
-    let moved = [id for id in order if chosen.contains(id)]
-    let rest = [id for id in order if !chosen.contains(id)]
-    if moved.is_empty() || rest.is_empty() { return false }
-    let first = if front { rest.len() } else { 0 }
-    let there = true
-    for i in 0..moved.len() { if order[first + i] != moved[i] { there = false } }
-    if there { return false }
-    let edge = z_of(e, if front { rest[rest.len() - 1] } else { rest[0] })
     let ops: Vec<Op<N, E>> = []
-    for i in 0..moved.len() {
-        let .Some(at) = node_index(e.nodes, moved[i]) else { continue }
-        let z = if front { edge + 1 + i.to_i64() } else { edge - moved.len().to_i64() + i.to_i64() }
-        ops.push(Op<N, E>.SetOptions { id: moved[i], options: Options { z: std.num.max(-2147483648i64, std.num.min(2147483647i64, z)).to_i32(), ..e.nodes[at].options } })
+    for parent in parents {
+        let moved = [id for id in order if parent_of(e, id) == parent && chosen.contains(id)]
+        let rest = [id for id in order if parent_of(e, id) == parent && !chosen.contains(id)]
+        if rest.is_empty() { continue }
+        // Already there if none of them comes before one of the others, or after.
+        let (low, high) = if front { (rest[rest.len() - 1], moved[0]) } else { (moved[moved.len() - 1], rest[0]) }
+        if (z_of(e, low), low) < (z_of(e, high), high) { continue }
+        let edge = z_of(e, if front { low } else { high })
+        for i in 0..moved.len() {
+            let .Some(at) = node_index(e.nodes, moved[i]) else { continue }
+            let z = if front { edge + 1 + i.to_i64() } else { edge - moved.len().to_i64() + i.to_i64() }
+            ops.push(Op<N, E>.SetOptions { id: moved[i], options: Options { z: std.num.max(-2147483648i64, std.num.min(2147483647i64, z)).to_i32(), ..e.nodes[at].options } })
+        }
     }
+    if ops.is_empty() { return false }
     edit_all(mut e, move ops)
     true
 }

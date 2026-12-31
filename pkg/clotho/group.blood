@@ -1,0 +1,83 @@
+/// Groups on the canvas: their boxes, and moving nodes in and out.
+namespace clotho
+
+/// The strip at the top of a group at `r` that the program draws in. Of other nodes, everything.
+priv fn title_of<N>(n: clotho_core.Node<N>, r: clotho_core.Rect) -> clotho_core.Rect {
+    let .Some(g) = n.options.group else { return r }
+    .{ h: std.f32.min(g.title, r.h), ..r }
+}
+
+/// The boxes of all groups, below the edges.
+priv fn draw_groups<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size) {
+    if !has_groups(f) { return }
+    let zoom = f.editor.viewport.zoom()
+    let target: Option<clotho_core.NodeId> = if landing(f) is .Some((id, _)) { id } else { .None }
+    let nodes = f.editor.nodes()
+    for i in stack(f) {
+        let n = nodes[i]
+        // They come first.
+        if !is_group(n) { break }
+        let r = f.node_rect(n)
+        if r.x + r.w <= 0.0 || r.y + r.h <= 0.0 || r.x >= area.w || r.y >= area.h { continue }
+        let marked = target == .Some(n.id)
+        let look = v.style(ui.Style {
+            bg: .Some(if marked { f.colors.selected.with_alpha(0.15) } else { f.colors.group })
+            border: .Some(if marked { f.colors.selected } else { f.colors.group_border })
+            border_w: if marked { std.f32.max(2.0 * zoom, 1.5) } else { std.f32.max(zoom, 1.0) }
+            radius: f.corner * zoom
+        })
+        v.row_at("group", n.id.to_u64(), hung(r.x + r.w, r.y + r.h)) { mut v => v.rect("box", ui.Box { style: look, w: .Fixed(r.w), h: .Fixed(r.h) }) }
+    }
+}
+
+priv fn has_groups<N, E>(f: Flow<N, E>) -> bool {
+    for n in f.editor.nodes() { if is_group(n) { return true } }
+    false
+}
+
+/// Which of the dragged nodes would change their group if the user let go now, and where they would go.
+/// `None` if none would.
+priv fn landing<N, E>(f: Flow<N, E>) -> Option<(Option<clotho_core.NodeId>, Vec<clotho_core.NodeId>)> {
+    let .Drag { nodes, tops, .. } = f.gesture else { return .None }
+    if !f.regroup { return .None }
+    let to: Option<clotho_core.NodeId> = .None
+    let dot = clotho_core.Rect { x: f.pointer.x, y: f.pointer.y, w: 0.0, h: 0.0 }
+    let all = f.editor.nodes()
+    for i in stack(f) {
+        if !is_group(all[i]) { break }
+        // The last one is on top, and that is the innermost.
+        if !holds(nodes, all[i].id) && f.node_rect(all[i]).contains(dot) { to = .Some(all[i].id) }
+    }
+    let ids: Vec<clotho_core.NodeId> = []
+    for id in tops {
+        let .Some(n) = f.editor.node(id) else { continue }
+        if !n.options.confined && n.parent != to { ids.push(id) }
+    }
+    if ids.is_empty() { .None } else { .Some((to, move ids)) }
+}
+
+/// Where a node must stay in world units, if the program keeps it in its group.
+priv fn bounds_of<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> Option<clotho_core.Rect> {
+    if !n.options.confined { return .None }
+    let .Some(id) = n.parent else { return .None }
+    let .Some(g) = f.editor.node(id) else { return .None }
+    let r = g.rect()
+    let title = title_of(g, r).h
+    .Some(.{ y: r.y + title, h: r.h - title, ..r })
+}
+
+/// The part of the way `by` that these nodes can go together, so that none leaves a group that it must stay in.
+priv fn within<N, E>(f: Flow<N, E>, ids: [clotho_core.NodeId], by: clotho_core.Point) -> clotho_core.Point {
+    let inf = std.f32.INFINITY
+    let (left, right, up, down) = (0.0f32 - inf, inf, 0.0f32 - inf, inf)
+    for id in ids {
+        let .Some(n) = f.editor.node(id) else { continue }
+        let .Some(b) = bounds_of(f, n) else { continue }
+        let r = n.rect()
+        left = std.f32.max(left, b.x - r.x)
+        right = std.f32.min(right, b.x + b.w - r.x - r.w)
+        up = std.f32.max(up, b.y - r.y)
+        down = std.f32.min(down, b.y + b.h - r.y - r.h)
+    }
+    .{ x: if left > right { 0.0 } else { std.f32.max(left, std.f32.min(right, by.x)) }, y: if up > down { 0.0 } else { std.f32.max(up, std.f32.min(down, by.y)) } }
+}

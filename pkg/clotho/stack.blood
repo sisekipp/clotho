@@ -1,32 +1,58 @@
 /// Which node lies on top.
 namespace clotho
 
-/// The nodes that show, from bottom to top. The order that [[nodes]] draws them in.
+/// The nodes that show, from bottom to top: first all groups, then all others. The order that [[nodes]]
+/// draws them in.
 pub fn Flow.order<N, E>(f: Flow<N, E>) -> Vec<clotho_core.NodeId> { [f.editor.nodes()[i].id for i in stack(f)] }
 
 /// Places in the list of nodes, from bottom to top and without hidden ones.
 priv fn stack<N, E>(f: Flow<N, E>) -> Vec<u64> {
     let nodes = f.editor.nodes()
-    let keys: Vec<(bool, i32, u64)> = Vec.with_capacity<(bool, i32, u64)>(nodes.len())
-    for i in 0..nodes.len() {
-        let o = nodes[i].options
-        if o.hidden { continue }
-        let lifted = f.lift_selected && f.editor.is_node_selected(nodes[i].id)
-        keys.push((lifted, o.z, i))
-    }
-    if !is_flat(f) { keys.sort_by_key { k => k } }
-    [k.2 for k in keys]
+    let order = if f.lift_selected { f.editor.stacked_by({ n => f.editor.is_node_selected(n.id) }) } else { f.editor.stacked_by({ _n => false }) }
+    let out: Vec<u64> = Vec.with_capacity<u64>(nodes.len())
+    // Edges lie between groups and other nodes.
+    for i in order { if is_group(nodes[i]) && is_visible(f, nodes[i]) { out.push(i) } }
+    for i in order { if !is_group(nodes[i]) && is_visible(f, nodes[i]) { out.push(i) } }
+    out
 }
 
-/// Whether the nodes lie in the order in which they were added.
-priv fn is_flat<N, E>(f: Flow<N, E>) -> bool {
-    if f.lift_selected { return false }
-    for n in f.editor.nodes() { if n.options.z != 0 { return false } }
-    true
+priv fn is_group<N>(n: clotho_core.Node<N>) -> bool { n.options.group is .Some(_) }
+
+/// Whether a node shows: neither it nor a group around it is hidden.
+priv fn is_visible<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> bool {
+    if n.options.hidden { return false }
+    if n.parent is .Some(id) { f.editor.is_shown(id) } else { true }
 }
 
 /// Whether `a` lies below `b`.
 priv fn lies_below<N, E>(f: Flow<N, E>, a: clotho_core.Node<N>, b: clotho_core.Node<N>) -> bool {
+    if a.id == b.id { return false }
+    if is_group(a) != is_group(b) { return is_group(a) }
+    if a.parent == b.parent { return comes_before(f, a, b) }
+    // Compare what they are in at the place where their ways up part.
+    let (up_a, up_b) = (way_up(f, a), way_up(f, b))
+    let (i, j) = (up_a.len(), up_b.len())
+    while i > 0 && j > 0 && up_a[i - 1] == up_b[j - 1] { i -= 1; j -= 1 }
+    if i == 0 || j == 0 { return i == 0 }
+    let .Some(x) = f.editor.node(up_a[i - 1]) else { return false }
+    let .Some(y) = f.editor.node(up_b[j - 1]) else { return false }
+    comes_before(f, x, y)
+}
+
+/// The node and all groups around it, from the inside out.
+priv fn way_up<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> Vec<clotho_core.NodeId> {
+    let out: Vec<clotho_core.NodeId> = [n.id]
+    let up = n.parent
+    while up is .Some(id) {
+        out.push(id)
+        let .Some(g) = f.editor.node(id) else { break }
+        up = g.parent
+    }
+    out
+}
+
+/// The order of two nodes in the same group.
+priv fn comes_before<N, E>(f: Flow<N, E>, a: clotho_core.Node<N>, b: clotho_core.Node<N>) -> bool {
     if f.lift_selected {
         let (x, y) = (f.editor.is_node_selected(a.id), f.editor.is_node_selected(b.id))
         if x != y { return y }

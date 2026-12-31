@@ -176,6 +176,24 @@ clotho.toolbar(s.flow, mut v, area, id, .Top) { mut v =>
 }
 ```
 
+### Groups
+
+A group is a node that holds others, also other groups. They move, hide, get copied and get deleted with it:
+
+```blood
+let id = s.flow.editor.add_group(ids, 20.0, clotho_core.Group { title: 28.0 }, "My group")?   // around these nodes, 20 from them
+s.flow.editor.set_parent(other, .Some(id))?                             // one more goes in, and `.None` takes it out
+s.flow.editor.set_options(other, clotho_core.Options { confined: true })?    // the user cannot move it out
+let _ = s.flow.editor.fit_group(id, 20.0)?                              // as large as its content again
+s.flow.editor.ungroup(id)?                                              // removes the group, not what is in it
+```
+
+Any node becomes a group with the option `group`. The canvas draws its box, in `colors.group`. Your function for the content of nodes draws
+only the title, in a strip at the top that is `title` high. Edges and other nodes lie above it.
+
+The user drags nodes in and out, and the group that would take them lights up. `s.flow.regroup = false` switches that off. All positions stay
+places in the world, whatever group a node is in, so nothing has to be converted. `s.flow.editor.inside(id)` lists the content.
+
 ### Clicks, hovering and keys
 
 After each `update`, ask whether something happened that is up to your program. This is all it takes for a menu, or to offer nodes where a
@@ -213,7 +231,8 @@ clotho.minimap(s.flow, mut v, area, .BottomRight, { m => Msg.Flow(m) })
 clotho.controls(s.flow, mut v, area, .BottomLeft, { m => Msg.Flow(m) })
 ```
 
-And if your program creates the graph, it does not have to work out the positions. This arranges it along its edges, as one step for undo:
+And if your program creates the graph, it does not have to work out the positions. This arranges it along its edges, as one step for undo.
+Every group gets the size that its content needs:
 
 ```blood
 let _ = s.flow.editor.arrange(clotho_core.Layout { direction: .Right, gap: 40.0, layer_gap: 80.0 })
@@ -288,7 +307,7 @@ file dialogs on macOS and in the browser.
 | [**Input**](openspec/changes/more-input/proposal.md) | Right click, double click and hovering, panning at the border while dragging, arrow keys, own shortcuts, touch | [Done](docs/canvas.md#input) |
 | [**Nodes**](openspec/changes/node-options/proposal.md) | Resize with the mouse, toolbar, lock or hide single nodes, bring to front | [Done](docs/canvas.md#nodes) |
 | **Size from the content** | Nodes that grow with what is in them. Blood's `ui` [has to report sizes first](openspec/changes/node-options/design.md#7-no-size-from-the-content-yet) | Later |
-| [**Groups**](openspec/changes/groups/proposal.md) | Nodes inside of nodes that move together, dragged in and out | Planned |
+| [**Groups**](openspec/changes/groups/proposal.md) | Nodes inside of nodes that move together, dragged in and out | [Done](docs/canvas.md#groups) |
 | **Accessibility** | Reach nodes and edges with the keyboard and a screen reader | Later |
 | **First version** | A package to install, automatic tests, a guide, Safari, Firefox, Linux and Windows | Later |
 

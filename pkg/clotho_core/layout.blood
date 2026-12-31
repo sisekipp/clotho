@@ -14,28 +14,66 @@ pub struct Layout {
     pub gap: f32 = 40.0
     /// The distance between layers, and between parts of the graph that no edge connects.
     pub layer_gap: f32 = 80.0
+    /// The distance between the border of a group and what is in it.
+    pub margin: f32 = 20.0
 }
 
-/// Moves all nodes that are not hidden, also locked ones, so that every edge points in the direction of `how`, except where edges form a cycle.
+/// Moves all nodes that show, also locked ones, so that every edge points in the direction of `how`, except
+/// where edges form a cycle. What is in a group is arranged on its own, and the group gets the size for it.
 /// The top left corner of the graph stays. The whole move is one step for undo, or part of the open
-/// group. Returns false if every node already is in its place.
+/// group of edits. Returns false if every node already is in its place.
 pub fn Editor.arrange<N, E>(mut e: Editor<N, E>, how: Layout) -> bool {
     let .Some(old) = e.bounds() else { return false }
-    let shown = [i for i in 0..e.nodes.len() if !e.nodes[i].options.hidden]
-    let spots = arranged(e, shown, how)
-    let moves: Vec<(NodeId, Point)> = []
-    for k in 0..shown.len() {
-        let i = shown[k]
-        let at = Point { x: old.x + spots[k].x, y: old.y + spots[k].y }
-        check_geometry(at, e.nodes[i].size) catch { _ => return false }
-        if at != e.nodes[i].at { moves.push((e.nodes[i].id, at)) }
+    let n = e.nodes.len()
+    let shown = [shows_node(e, x) for x in e.nodes]
+    let up = groups_of(e)
+    // What shows directly in each node, and in the last place, what is in no group.
+    let members: Vec<Vec<u64>> = [[] for _i in 0..n + 1]
+    for i in 0..n { if shown[i] { members[up[i]].push(i) } }
+    let arcs = arcs_of(e, shown, up, members, how.direction)
+    let sizes = [x.size for x in e.nodes]
+    let spots = [Point { x: 0.0, y: 0.0 } for _i in 0..n]
+    // Every group comes after the one that it is in.
+    let order: Vec<u64> = [n]
+    let next: u64 = 0
+    while next < order.len() {
+        let g = order[next]
+        for i in members[g] { if !members[i].is_empty() { order.push(i) } }
+        next += 1
     }
-    if moves.is_empty() { return false }
-    let own = !e.in_group()
-    if own { e.begin() catch { _ => {} } }
-    for m in moves { e.move_node(m.0, m.1) catch { _ => {} } }
-    if own { let _ = e.commit() }
+    let margin = least(how.margin)
+    for back in 0..order.len() {
+        let g = order[order.len() - 1 - back]
+        let inner = [sizes[i] for i in members[g]]
+        let places = arranged(inner, arcs[g], how)
+        let (left, top) = if g == n { (0.0f32, 0.0f32) } else { (margin, margin + title_of(e.nodes[g])) }
+        let (w, h) = (0.0f32, 0.0f32)
+        for k in 0..places.len() {
+            spots[members[g][k]] = Point { x: places[k].x + left, y: places[k].y + top }
+            w = std.f32.max(w, places[k].x + inner[k].w)
+            h = std.f32.max(h, places[k].y + inner[k].h)
+        }
+        if g != n { sizes[g] = Size { w: w + margin * 2.0, h: h + margin + top } }
+    }
+    let ops: Vec<Op<N, E>> = []
+    for g in order {
+        let base = if g == n { Point { x: old.x, y: old.y } } else { spots[g] }
+        for i in members[g] {
+            let at = Point { x: base.x + spots[i].x, y: base.y + spots[i].y }
+            spots[i] = at
+            check_geometry(at, sizes[i]) catch { _ => return false }
+            if at != e.nodes[i].at || sizes[i] != e.nodes[i].size { ops.push(Op<N, E>.Place { id: e.nodes[i].id, at, size: sizes[i] }) }
+        }
+    }
+    if ops.is_empty() { return false }
+    edit_all(mut e, move ops)
     true
+}
+
+/// The index of the group that each node is in, or the number of nodes if it is in none.
+priv fn groups_of<N, E>(e: Editor<N, E>) -> Vec<u64> {
+    let n = e.nodes.len()
+    [if x.parent is .Some(p) { node_index(e.nodes, p) ?? n } else { n } for x in e.nodes]
 }
 
 /// How often [[order_layers]] and [[place_layers]] go back and forth.
@@ -72,16 +110,16 @@ priv struct Part {
 
 priv fn least(gap: f32) -> f32 { if std.f32.is_finite(gap) && gap > 0.0 { gap } else { 0.0 } }
 
-/// The new place of each node in `shown`, a sorted list of indices, with the top left corner of the graph at zero.
-priv fn arranged<N, E>(e: Editor<N, E>, shown: [u64], how: Layout) -> Vec<Point> {
-    let n = shown.len()
+/// The place of each node, given all sizes and edges, with the top left corner of the graph at zero.
+priv fn arranged(given: [Size], edges: [Arc], how: Layout) -> Vec<Point> {
+    let n = given.len()
     let gap = least(how.gap)
     let layer_gap = least(how.layer_gap)
-    let arcs = acyclic(n, arcs_of(e, shown, how.direction))
+    let arcs = acyclic(n, [a for a in edges])
     let layer = layers_of(n, arcs)
     let (part, parts) = parts_of(n, arcs)
     // `x` runs along the edges and `y` across, whatever the direction. The end turns it.
-    let sizes: Vec<Size> = [if how.direction == .Right { e.nodes[i].size } else { Size { w: e.nodes[i].size.h, h: e.nodes[i].size.w } } for i in shown]
+    let sizes: Vec<Size> = [if how.direction == .Right { s } else { Size { w: s.h, h: s.w } } for s in given]
     let spots: Vec<Point> = [Point { x: 0.0, y: 0.0 } for _i in 0..n]
     let extent: Vec<Size> = []
     let members: Vec<Vec<u64>> = [[] for _i in 0..parts]
@@ -110,16 +148,34 @@ priv fn to_origin(mut spots: Vec<Point>) {
     for i in 0..spots.len() { spots[i] = Point { x: spots[i].x - low.x, y: spots[i].y - low.y } }
 }
 
-/// From where to where edges lead, by place in `shown`, each pair once.
-priv fn arcs_of<N, E>(e: Editor<N, E>, shown: [u64], direction: Direction) -> Vec<Arc> {
-    let arcs: Vec<Arc> = []
+/// The edges inside of each group, and in the last place, those outside of all groups, as arcs between the
+/// places in `members`, each pair once. An edge between nodes in different groups counts for the groups.
+priv fn arcs_of<N, E>(e: Editor<N, E>, shown: [bool], up: [u64], members: [Vec<u64>], direction: Direction) -> Vec<Vec<Arc>> {
+    let n = up.len()
+    let depth: Vec<u64> = [0u64 for _i in 0..n]
+    for i in 0..n { let g = up[i]; while g != n { depth[i] += 1; g = up[g] } }
+    let arcs: Vec<Vec<Arc>> = [[] for _i in 0..n + 1]
     let known = Set.new<(u64, u64)>()
     for x in e.edges {
-        let .Some(a) = node_index(e.nodes, x.from.node) else { continue }
-        let .Some(b) = node_index(e.nodes, x.to.node) else { continue }
-        if a == b || known.contains((a, b)) || e.nodes[a].options.hidden || e.nodes[b].options.hidden { continue }
-        known.insert((a, b))
-        arcs.push(Arc { from: rank_in(shown, a), to: rank_in(shown, b), out: spot_of(e.nodes[a], x.from.handle, direction), into: spot_of(e.nodes[b], x.to.handle, direction) })
+        let .Some(from) = node_index(e.nodes, x.from.node) else { continue }
+        let .Some(to) = node_index(e.nodes, x.to.node) else { continue }
+        if !shown[from] || !shown[to] { continue }
+        let (a, b) = (from, to)
+        while up[a] != up[b] {
+            let (da, db) = (depth[a], depth[b])
+            if da >= db { a = up[a] }
+            if db >= da { b = up[b] }
+        }
+        // The same if one end is in the other one.
+        if a == b || known.contains((a, b)) { continue }
+        let _ = known.insert((a, b))
+        let inside = members[up[a]][..]
+        arcs[up[a]].push(Arc {
+            from: rank_in(inside, a)
+            to: rank_in(inside, b)
+            out: if a == from { spot_of(e.nodes[a], x.from.handle, direction) } else { STEPS / 2 }
+            into: if b == to { spot_of(e.nodes[b], x.to.handle, direction) } else { STEPS / 2 }
+        })
     }
     arcs
 }

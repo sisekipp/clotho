@@ -57,16 +57,34 @@ pub fn Editor.add_node<N, E>(mut e: Editor<N, E>, at: Point, size: Size, move ha
     id
 }
 
-/// Puts the node's top left corner at `at`.
+/// Puts the node's top left corner at `at`. Everything in a group moves along.
 pub fn Editor.move_node<N, E>(mut e: Editor<N, E>, id: NodeId, at: Point) fails { UnknownNode, BadNode } {
-    let size = e.nodes[index_of_node(e, id)?].size
-    e.place(id, at, size)?
+    let i = index_of_node(e, id)?
+    let (was, size) = (e.nodes[i].at, e.nodes[i].size)
+    let content = e.inside(id)
+    if content.is_empty() { return e.place(id, at, size)? }
+    check_geometry(at, size)?
+    let ops: Vec<Op<N, E>> = [Op<N, E>.Place { id, at, size }]
+    for inner in content {
+        let n = e.nodes[index_of_node(e, inner)?]
+        let to = Point { x: n.at.x + (at.x - was.x), y: n.at.y + (at.y - was.y) }
+        check_geometry(to, n.size)?
+        ops.push(Op<N, E>.Place { id: inner, at: to, size: n.size })
+    }
+    edit_all(mut e, move ops)
 }
 
 /// Gives the node a new size. Its top left corner stays.
 pub fn Editor.resize_node<N, E>(mut e: Editor<N, E>, id: NodeId, size: Size) fails { UnknownNode, BadNode } {
     let at = e.nodes[index_of_node(e, id)?].at
     e.place(id, at, size)?
+}
+
+/// Gives a node a place and a size as one edit. Unlike with [[Editor.move_node]], what is in a group stays
+/// where it is.
+pub fn Editor.set_rect<N, E>(mut e: Editor<N, E>, id: NodeId, r: Rect) fails { UnknownNode, BadNode } {
+    let _ = index_of_node(e, id)?
+    e.place(id, Point { x: r.x, y: r.y }, Size { w: r.w, h: r.h })?
 }
 
 priv fn Editor.place<N, E>(mut e: Editor<N, E>, id: NodeId, at: Point, size: Size) fails { BadNode } {
@@ -86,12 +104,19 @@ pub fn Editor.set_handles<N, E>(mut e: Editor<N, E>, id: NodeId, move handles: V
     edit_all(mut e, move ops)
 }
 
-/// Locks or hides a node, changes its place in the order, or lets the user resize it. To change only one of
+/// Locks or hides a node, changes its place in the order, lets the user resize it, or makes it a group. If it
+/// is a group no longer, what is in it goes into the next group around it. To change only one of
 /// them, keep the others that the node has: `Options { locked: true, ..n.options }`.
 pub fn Editor.set_options<N, E>(mut e: Editor<N, E>, id: NodeId, options: Options) fails { UnknownNode, BadNode } {
     let i = index_of_node(e, id)?
     check_options(options)?
-    if e.nodes[i].options != options { edit(mut e, Op<N, E>.SetOptions { id, options }) }
+    if e.nodes[i].options == options { return }
+    let ops: Vec<Op<N, E>> = []
+    if options.group is .None && e.nodes[i].options.group is .Some(_) {
+        for n in e.nodes { if n.parent == .Some(id) { ops.push(Op<N, E>.SetParent { id: n.id, parent: e.nodes[i].parent }) } }
+    }
+    ops.push(Op<N, E>.SetOptions { id, options })
+    edit_all(mut e, move ops)
 }
 
 /// Replaces the application's data in a node.
@@ -149,10 +174,13 @@ pub fn Editor.reconnect_if<N, E>(mut e: Editor<N, E>, id: EdgeId, from: Port, to
     edit(mut e, Op<N, E>.SetEnds { id, from, to })
 }
 
-/// Removes a node and the edges on it.
+/// Removes a node and the edges on it, and everything in a group.
 pub fn Editor.remove_node<N, E>(mut e: Editor<N, E>, id: NodeId) fails { UnknownNode } {
     let _ = index_of_node(e, id)?
-    remove_all(mut e, [id.raw], [])
+    let nodes = [x.raw for x in e.inside(id)]
+    nodes.push(id.raw)
+    nodes.sort()
+    remove_all(mut e, move nodes, [])
 }
 
 /// Removes an edge. Its nodes stay.

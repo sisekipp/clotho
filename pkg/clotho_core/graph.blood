@@ -53,6 +53,17 @@ pub struct Options {
     pub z: i32 = 0
     /// Lets the user resize the node within these limits.
     pub resize: Option<Limits> = Option.None
+    /// Makes the node a group, which can hold others. See [[Editor.set_parent]].
+    pub group: Option<Group> = Option.None
+    /// The user cannot move the node out of its group.
+    pub confined: bool = false
+}
+
+/// What only groups have.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Group {
+    /// The height of the strip at the top that nodes inside should leave free, in world units.
+    pub title: f32 = 28.0
 }
 
 /// The sizes that the user can give a node.
@@ -73,6 +84,8 @@ pub struct Node<N> {
     pub size: Size
     pub handles: Vec<Handle>
     pub options: Options = Options {}
+    /// The group that the node is in. Its position is in world units all the same.
+    pub parent: Option<NodeId> = Option.None
     pub data: N
 }
 
@@ -104,6 +117,19 @@ pub enum BadNode {
     HandleOffSide { id: u32 }
     /// A limit is negative or not finite, or the largest size is below the smallest.
     Limits
+    /// The title of a group is negative or not finite.
+    Title
+}
+
+/// Why a node cannot be in a group.
+@derive(Copy, Eq, Show)
+pub enum BadParent {
+    /// There is no node with this id.
+    Missing { id: NodeId }
+    /// This node is no group.
+    NotAGroup { id: NodeId }
+    /// The group is in the node, or is the node itself.
+    Circle
 }
 
 /// Why two handles cannot be connected.
@@ -161,6 +187,7 @@ priv fn ends<N>(nodes: [Node<N>], self_links: bool, from: Port, to: Port) -> (u6
 }
 
 priv fn check_options(o: Options) fails { BadNode } {
+    if o.group is .Some(g) { if !(std.f32.is_finite(g.title) && g.title >= 0.0) { fail BadNode.Title } }
     let .Some(l) = o.resize else { return }
     if !valid_size(l.min) { fail BadNode.Limits }
     if l.max is .Some(m) { if !(valid_size(m) && m.w >= l.min.w && m.h >= l.min.h) { fail BadNode.Limits } }

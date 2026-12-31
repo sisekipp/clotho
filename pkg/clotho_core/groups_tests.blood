@@ -1,0 +1,228 @@
+/// The scenarios about groups in the specs `graph-model`, `copy-paste`, `saved-graph` and `auto-layout`.
+namespace clotho_core
+
+priv const GROUP: Options = Options { group: .Some(Group {}) }
+
+/// Group `outer` holds group `inner`, which holds `a`. `b` is in no group, and an edge runs from `a` to `b`.
+priv struct Nest { e: Editor<Label, str>, outer: NodeId, inner: NodeId, a: NodeId, b: NodeId }
+
+priv fn nest() -> Nest fails { BadNode, UnknownNode, BadParent, Rejected } {
+    let e = Editor.new<Label, str>()
+    let a = e.add_node(at(100.0, 100.0), BOX, ports(), Label { text: "a" })?
+    let b = e.add_node(at(900.0, 100.0), BOX, ports(), Label { text: "b" })?
+    let outer = e.add_node(at(0.0, 0.0), Size { w: 400.0, h: 300.0 }, [], Label { text: "outer" })?
+    let inner = e.add_node(at(50.0, 50.0), Size { w: 200.0, h: 150.0 }, ports(), Label { text: "inner" })?
+    e.set_options(outer, GROUP)?
+    e.set_options(inner, GROUP)?
+    e.set_parent(inner, .Some(outer))?
+    e.set_parent(a, .Some(inner))?
+    let _ = e.connect(out(a), into(b), "wire")?
+    Nest { e: move e, outer, inner, a, b }
+}
+
+priv fn refusal(mut e: Editor<Label, str>, id: NodeId, parent: NodeId) -> Option<BadParent> {
+    let was = snapshot(e)
+    e.set_parent(id, .Some(parent)) catch {
+        BadParent.Missing { id: gone } => { assert snapshot(e) == was; return .Some(BadParent.Missing { id: gone }) }
+        BadParent.NotAGroup { id: other } => { assert snapshot(e) == was; return .Some(BadParent.NotAGroup { id: other }) }
+        BadParent.Circle => { assert snapshot(e) == was; return .Some(BadParent.Circle) }
+        _ => return .None
+    }
+    .None
+}
+
+priv fn spot(e: Editor<Label, str>, id: NodeId) -> Rect { if e.node(id) is .Some(n) { n.rect() } else { Rect { x: 0.0, y: 0.0, w: -1.0, h: -1.0 } } }
+
+priv fn right(r: Rect) -> f32 { r.x + r.w }
+priv fn bottom(r: Rect) -> f32 { r.y + r.h }
+
+test "only groups hold nodes, and never in a circle" {
+    let g = nest()?
+    assert refusal(mut g.e, g.a, g.b) == .Some(BadParent.NotAGroup { id: g.b })
+    assert refusal(mut g.e, g.a, NodeId { raw: 99 }) == .Some(BadParent.Missing { id: NodeId { raw: 99 } })
+    assert refusal(mut g.e, g.outer, g.inner) == .Some(BadParent.Circle)
+    assert refusal(mut g.e, g.outer, g.outer) == .Some(BadParent.Circle)
+    assert g.e.inside(g.outer) == [g.a, g.inner] && g.e.inside(g.inner) == [g.a] && g.e.inside(g.a).is_empty()
+}
+
+test "what is in a group goes one up when it is no longer a group" {
+    let g = nest()?
+    g.e.set_options(g.inner, Options {})?
+    assert parent_of(g.e, g.a) == .Some(g.outer) && g.e.undo() && parent_of(g.e, g.a) == .Some(g.inner)
+    assert !g.e.inside(g.inner).is_empty()
+    g.e.set_options(g.outer, Options {})?
+    assert parent_of(g.e, g.inner) == .None && parent_of(g.e, g.a) == .Some(g.inner)
+}
+
+test "a group moves with everything in it, in one step" {
+    let g = nest()?
+    g.e.move_node(g.outer, at(30.0, 0.0))?
+    assert spot(g.e, g.outer).x == 30.0 && spot(g.e, g.inner).x == 80.0 && spot(g.e, g.a).x == 130.0 && spot(g.e, g.b).x == 900.0
+    assert g.e.undo() && spot(g.e, g.outer).x == 0.0 && spot(g.e, g.inner).x == 50.0 && spot(g.e, g.a).x == 100.0
+}
+
+test "removing a group removes what is in it, and undo brings all of it back" {
+    let g = nest()?
+    let was = snapshot(g.e)
+    g.e.remove_node(g.outer)?
+    assert g.e.nodes.len() == 1 && g.e.edges.is_empty()
+    assert g.e.undo() && snapshot(g.e) == was && parent_of(g.e, g.a) == .Some(g.inner) && parent_of(g.e, g.inner) == .Some(g.outer)
+}
+
+test "a locked node leaves a group that the user deletes" {
+    let g = nest()?
+    g.e.set_options(g.a, Options { locked: true })?
+    g.e.select_node(g.inner)?
+    assert g.e.remove_selected() && g.e.nodes.len() == 3 && parent_of(g.e, g.a) == .Some(g.outer) && g.e.edges.len() == 1
+    assert g.e.undo() && parent_of(g.e, g.a) == .Some(g.inner)
+    g.e.clear_selection()
+    g.e.select_node(g.outer)?
+    assert g.e.remove_selected() && g.e.nodes.len() == 2 && parent_of(g.e, g.a) == .None
+    assert g.e.undo() && g.e.nodes.len() == 4 && parent_of(g.e, g.a) == .Some(g.inner)
+}
+
+test "a hidden group hides what is in it and changes nothing else" {
+    let g = nest()?
+    let c = g.e.add_node(at(120.0, 160.0), BOX, [], Label { text: "c" })?
+    g.e.set_parent(c, .Some(g.inner))?
+    g.e.set_options(c, Options { hidden: true })?
+    g.e.select_all()
+    assert g.e.selected_nodes().len() == 4 && g.e.selected_edges().len() == 1
+    g.e.set_options(g.outer, Options { hidden: true, ..GROUP })?
+    assert !g.e.is_shown(g.a) && !g.e.is_shown(g.inner) && g.e.is_shown(g.b)
+    assert g.e.selected_nodes() == [g.b] && g.e.selected_edges().is_empty() && g.e.bounds() == .Some(spot(g.e, g.b))
+    g.e.set_options(g.outer, GROUP)?
+    assert g.e.is_shown(g.a) && !g.e.is_shown(c)
+}
+
+test "the content of a group lies directly above it" {
+    let g = nest()?
+    // The group was added after `b`, and `a` before all others.
+    assert g.e.stacked() == [g.b, g.outer, g.inner, g.a]
+    assert g.e.bring_to_front([g.b])? && g.e.stacked() == [g.outer, g.inner, g.a, g.b]
+    assert g.e.bring_to_front([g.outer])? && g.e.stacked() == [g.b, g.outer, g.inner, g.a]
+    assert !g.e.bring_to_front([g.a])? && !g.e.send_to_back([g.inner])?
+}
+
+test "a new group is as large as its nodes with the margin and the title" {
+    let e = Editor.new<Label, str>()
+    let a = e.add_node(at(100.0, 100.0), BOX, [], Label { text: "a" })?
+    let b = e.add_node(at(300.0, 200.0), BOX, [], Label { text: "b" })?
+    let c = e.add_node(at(200.0, 50.0), BOX, [], Label { text: "c" })?
+    let steps = e.history.undo.len()
+    let g = e.add_group([a, b, c], 20.0, Group { title: 30.0 }, Label { text: "g" })?
+    assert spot(e, g) == Rect { x: 80.0, y: 0.0, w: 340.0, h: 260.0 } && e.inside(g) == [a, b, c]
+    assert e.history.undo.len() == steps + 1
+    // Two of them, one named twice, make a group in the same group.
+    let h = e.add_group([a, b, a], 5.0, Group {}, Label { text: "h" })?
+    assert parent_of(e, h) == .Some(g) && parent_of(e, a) == .Some(h) && parent_of(e, c) == .Some(g)
+    // A group and a node in it: only the group moves in. Nodes from different groups share the outer one.
+    let k = e.add_group([h, a, c], 5.0, Group {}, Label { text: "k" })?
+    assert parent_of(e, h) == .Some(k) && parent_of(e, a) == .Some(h) && parent_of(e, k) == .Some(g)
+    let l = e.add_group([a, c], 5.0, Group {}, Label { text: "l" })?
+    assert parent_of(e, l) == .Some(k) && parent_of(e, a) == .Some(l)
+    let was = snapshot(e)
+    let refused = false
+    let _ = e.add_group([], 5.0, Group {}, Label { text: "x" }) catch { _ => { refused = true; g } }
+    let _ = e.add_group([a], 5.0, Group { title: -1.0 }, Label { text: "x" }) catch { BadNode.Title => g, _ => { refused = false; g } }
+    assert refused && snapshot(e) == was
+}
+
+test "dissolving a group leaves its nodes in place" {
+    let g = nest()?
+    let was = spot(g.e, g.a)
+    g.e.ungroup(g.inner)?
+    assert parent_of(g.e, g.a) == .Some(g.outer) && spot(g.e, g.a) == was && g.e.nodes.len() == 3
+    g.e.ungroup(g.outer)?
+    assert parent_of(g.e, g.a) == .None && g.e.nodes.len() == 2 && g.e.edges.len() == 1
+    assert g.e.undo() && g.e.undo() && parent_of(g.e, g.a) == .Some(g.inner)
+}
+
+test "a group fits around what shows in it" {
+    let g = nest()?
+    assert g.e.fit_group(g.inner, 10.0)? && spot(g.e, g.inner) == Rect { x: 90.0, y: 62.0, w: 120.0, h: 88.0 }
+    assert !g.e.fit_group(g.inner, 10.0)? && spot(g.e, g.a).x == 100.0
+    g.e.set_options(g.a, Options { hidden: true })?
+    assert !g.e.fit_group(g.inner, 50.0)? && !g.e.fit_group(g.b, 5.0)?
+}
+
+test "a copied group brings its content, and a node alone is in no group" {
+    let g = nest()?
+    let c = g.e.add_node(at(120.0, 160.0), BOX, ports(), Label { text: "c" })?
+    g.e.set_parent(c, .Some(g.inner))?
+    let _ = g.e.connect(out(g.a), into(c), "inside")?
+    g.e.clear_selection()
+    g.e.select_node(g.inner)?
+    let ids = g.e.paste(g.e.copy_selected(), at(10.0, 10.0))?
+    assert ids.len() == 3 && g.e.nodes.len() == 8 && g.e.edges.len() == 3
+    let copy = ids[1]
+    assert parent_of(g.e, copy) == .None && g.e.inside(copy).len() == 2 && g.e.inside(g.inner) == [g.a, c]
+    g.e.clear_selection()
+    g.e.select_node(g.a)?
+    let ids = g.e.paste(g.e.copy_selected(), at(10.0, 10.0))?
+    assert ids.len() == 1 && parent_of(g.e, ids[0]) == .None
+}
+
+test "saving keeps groups, and a document without a tree is refused" {
+    let g = nest()?
+    let f = Editor.new<Label, str>()
+    f.load(g.e.save())?
+    assert snapshot(f) == snapshot(g.e) && [n.parent for n in f.nodes] == [n.parent for n in g.e.nodes]
+    for bad in [(g.a, g.b, BadParent.NotAGroup { id: g.b }), (g.a, NodeId { raw: 77 }, BadParent.Missing { id: NodeId { raw: 77 } }), (g.outer, g.inner, BadParent.Circle)] {
+        let doc = g.e.save()
+        for i in 0..doc.nodes.len() { if doc.nodes[i].id == bad.0 { doc.nodes[i].parent = .Some(bad.1) } }
+        let why: Option<BadDocument> = .None
+        f.load(move doc) catch { x => { why = .Some(x) } }
+        assert why is .Some(.Group { id: _, why: w }) && w == bad.2
+        assert snapshot(f) == snapshot(g.e)
+    }
+}
+
+test "arranging puts groups with an edge between them in a row, and keeps empty ones" {
+    let g = nest()?
+    let c = g.e.add_node(at(-500.0, 100.0), BOX, ports(), Label { text: "c" })?
+    let h = g.e.add_group([g.b], 5.0, Group {}, Label { text: "h" })?
+    let empty = g.e.add_node(at(0.0, 0.0), Size { w: 77.0, h: 66.0 }, [], Label { text: "empty" })?
+    g.e.set_options(empty, GROUP)?
+    g.e.set_parent(c, .Some(g.outer))?
+    assert g.e.arrange(Layout {}) && !g.e.arrange(Layout {})
+    assert right(spot(g.e, g.outer)) < spot(g.e, h).x && spot(g.e, empty).w == 77.0
+    assert g.e.arrange(Layout { direction: .Down }) && bottom(spot(g.e, g.outer)) < spot(g.e, h).y
+}
+
+test "random groups: everything in its group and below the title, nothing overlaps" {
+    let d = Dice { seed: 5 }
+    for round in 0..150u64 {
+        let e = Editor.new<u64, u64>()
+        let n = d.roll(30) + 2
+        for i in 0..n {
+            let id = e.add_node(at(d.roll(900).to_f32(), d.roll(900).to_f32()), Size { w: d.roll(200).to_f32() + 10.0, h: d.roll(90).to_f32() + 5.0 }, ports(), i)?
+            if d.roll(3) == 0 { e.set_options(id, Options { group: .Some(Group { title: d.roll(40).to_f32() }) })? }
+        }
+        for _i in 0..n {
+            let (a, b) = (e.nodes[d.roll(n)].id, e.nodes[d.roll(n)].id)
+            e.set_parent(a, .Some(b)) catch { _ => {} }
+        }
+        for _i in 0..n {
+            let (a, b) = (e.nodes[d.roll(n)].id, e.nodes[d.roll(n)].id)
+            let _ = e.connect(out(a), into(b), 0) catch { _ => continue }
+        }
+        let how = Layout { gap: 15.0, layer_gap: 30.0, margin: 12.0, direction: if round % 2 == 0 { .Right } else { .Down } }
+        let _ = e.arrange(how)
+        assert !e.arrange(how)
+        for i in 0..n {
+            let r = e.nodes[i].rect()
+            if e.nodes[i].parent is .Some(p) {
+                let g = e.nodes[node_index(e.nodes, p) ?? 0]
+                let title = title_of(g)
+                assert r.x >= g.at.x + 11.98 && right(r) <= right(g.rect()) - 11.98 && r.y >= g.at.y + title + 11.98 && bottom(r) <= bottom(g.rect()) - 11.98
+            }
+            for j in 0..i {
+                if e.nodes[j].parent == e.nodes[i].parent { 
+                    let o = e.nodes[j].rect()
+                    assert right(r) < o.x + 0.02 || right(o) < r.x + 0.02 || bottom(r) < o.y + 0.02 || bottom(o) < r.y + 0.02
+                }
+            }
+        }
+    }
+}

@@ -1,13 +1,26 @@
 /// Copying a part of the graph and pasting it as new nodes and edges.
 namespace clotho_core
 
-/// The selected nodes and all edges between them. Edges that lead out of the selection stay behind.
+/// The selected nodes, everything in selected groups, and all edges between them. Edges that lead out of the
+/// selection stay behind. A node whose group is not copied is in none.
 pub fn Editor.copy_selected<N: std.Clone, E: std.Clone>(e: Editor<N, E>) -> Document<N, E> {
+    let chosen = Set.new<NodeId>()
+    for n in e.nodes { if is_chosen(e, n) { let _ = chosen.insert(n.id) } }
+    let nodes = [n.clone() for n in e.nodes if chosen.contains(n.id)]
+    for i in 0..nodes.len() { if nodes[i].parent is .Some(p) { if !chosen.contains(p) { nodes[i].parent = .None } } }
     Document<N, E> {
         format: FORMAT
-        nodes: [n.clone() for n in e.nodes if e.selected_nodes.contains(n.id)]
-        edges: [x.clone() for x in e.edges if e.selected_nodes.contains(x.from.node) && e.selected_nodes.contains(x.to.node)]
+        nodes: move nodes
+        edges: [x.clone() for x in e.edges if chosen.contains(x.from.node) && chosen.contains(x.to.node)]
     }
+}
+
+/// Whether the node or a group around it is selected.
+priv fn is_chosen<N, E>(e: Editor<N, E>, n: Node<N>) -> bool {
+    if e.selected_nodes.contains(n.id) { return true }
+    let up = n.parent
+    while up is .Some(id) { if e.selected_nodes.contains(id) { return true }; up = parent_of(e, id) }
+    false
 }
 
 /// Adds everything in `doc`, moved by `by`, as one step of the history and selects exactly that. Returns
@@ -30,19 +43,23 @@ pub fn Editor.paste_if<N, E>(mut e: Editor<N, E>, move doc: Document<N, E>, by: 
     // Sorted by now.
     let old = [n.id for n in nodes]
     let first = e.next_id
-    for i in 0..nodes.len() { nodes[i].id = NodeId { raw: take_id(mut e) } }
+    for i in 0..nodes.len() {
+        nodes[i].id = NodeId { raw: take_id(mut e) }
+        if nodes[i].parent is .Some(p) { nodes[i].parent = .Some(new_id(old, first, p)) }
+    }
     for i in 0..edges.len() {
         edges[i].id = EdgeId { raw: take_id(mut e) }
         edges[i].from.node = new_id(old, first, edges[i].from.node)
         edges[i].to.node = new_id(old, first, edges[i].to.node)
     }
-    e.clear_selection()
-    let hidden = Set.new<NodeId>()
-    for n in nodes { let _ = if n.options.hidden { hidden.insert(n.id) } else { e.selected_nodes.insert(n.id) } }
-    for x in edges { if !hidden.contains(x.from.node) && !hidden.contains(x.to.node) { let _ = e.selected_edges.insert(x.id) } }
     let ops: Vec<Op<N, E>> = [Op<N, E>.PutNodes { nodes: move nodes }]
     if !edges.is_empty() { ops.push(Op<N, E>.PutEdges { edges: move edges }) }
+    let new = Set.new<NodeId>()
+    for id in given { let _ = new.insert(new_id(old, first, id)) }
     edit_all(mut e, move ops)
+    e.clear_selection()
+    for n in e.nodes { if new.contains(n.id) && shows_node(e, n) { let _ = e.selected_nodes.insert(n.id) } }
+    for x in e.edges { if new.contains(x.from.node) && shows(e, x) { let _ = e.selected_edges.insert(x.id) } }
     [new_id(old, first, id) for id in given]
 }
 

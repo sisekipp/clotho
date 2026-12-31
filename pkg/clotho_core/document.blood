@@ -36,6 +36,8 @@ pub enum BadDocument {
     /// Two nodes or two edges have this id.
     SameId { id: u64 }
     Node { id: NodeId, why: BadNode }
+    /// The group of this node does not fit.
+    Group { id: NodeId, why: BadParent }
     Edge { id: EdgeId, why: Rejected }
 }
 
@@ -103,6 +105,7 @@ priv fn check_document<N, E>(mut doc: Document<N, E>, self_links: bool, rule: (N
         check_handles(n.handles) catch { why => fail BadDocument.Node { id: n.id, why } }
         check_options(n.options) catch { why => fail BadDocument.Node { id: n.id, why } }
     }
+    check_parents(doc.nodes)?
     let known = Map.new<(Port, Port), EdgeId>()
     for x in doc.edges {
         let (a, from, b, to) = ends(doc.nodes, self_links, x.from, x.to) catch { why => fail BadDocument.Edge { id: x.id, why } }

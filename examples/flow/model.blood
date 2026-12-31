@@ -11,6 +11,8 @@ pub enum Kind {
     Sum
     /// Shows a text and a number.
     Show
+    /// Holds other nodes.
+    Group
 }
 
 /// Edges carry nothing. `()` would do, but Blood cannot write it as JSON.
@@ -32,7 +34,7 @@ priv fn type_of(h: clotho_core.Handle) -> Type { if h.id % OUT == TEXT { .Text }
 pub fn may_link(x: clotho_core.Handle, y: clotho_core.Handle) -> bool { type_of(x) == type_of(y) }
 
 priv fn title(k: Kind) -> str {
-    match k { .Number { .. } => "Number", .Text { .. } => "Text", .Sum => "Sum", .Show => "Show" }
+    match k { .Number { .. } => "Number", .Text { .. } => "Text", .Sum => "Sum", .Show => "Show", .Group => "Group" }
 }
 
 priv fn handles(k: Kind) -> Vec<clotho_core.Handle> {
@@ -44,6 +46,7 @@ priv fn handles(k: Kind) -> Vec<clotho_core.Handle> {
             .{ id: OUT + NUMBER, kind: .Source, side: .Right }
         ]
         .Show => [.{ id: TEXT, kind: .Target, side: .Top }, .{ id: NUMBER, kind: .Target, side: .Left }]
+        .Group => []
     }
 }
 
@@ -61,6 +64,16 @@ pub fn put(mut e: clotho_core.Editor<Kind, Plain>, x: f32, y: f32, move k: Kind)
     defer { if own { let _ = e.commit() } }
     let id = e.add_node(.{ x, y }, s, move hs, move k)?
     if grows { e.set_options(id, .{ resize: .Some(.{ min: .{ w: 130.0, h: s.h }, max: .Some(.{ w: 600.0, h: s.h }) }) }) catch { _ => {} } }
+    id
+}
+
+/// Puts nodes into a new group around them, which the user can make larger and smaller.
+pub fn group(mut e: clotho_core.Editor<Kind, Plain>, ids: [clotho_core.NodeId]) -> clotho_core.NodeId fails { clotho_core.UnknownNode, clotho_core.BadNode } {
+    let own = !e.in_group()
+    if own { e.begin() catch { _ => {} } }
+    defer { if own { let _ = e.commit() } }
+    let id = e.add_group(ids, 20.0, clotho_core.Group {}, Kind.Group)?
+    if e.node(id) is .Some(n) { e.set_options(id, .{ resize: .Some(.{ min: .{ w: 120.0, h: 60.0 } }), ..n.options })? }
     id
 }
 

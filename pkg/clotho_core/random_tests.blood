@@ -17,6 +17,7 @@ priv fn digest(e: Editor<u64, u64>) -> u64 {
     for n in e.nodes {
         h = stir(stir(h, n.id.raw), n.data)
         h = stir(h, n.options.z.to_i64().to_f32().to_bits().to_u64() * 4 + (if n.options.locked { 1u64 } else { 0u64 }) + (if n.options.hidden { 2u64 } else { 0u64 }))
+        h = stir(stir(h, if n.parent is .Some(p) { p.raw } else { 0 }), if n.options.group is .Some(g) { g.title.to_u64() + 1 } else { 0 })
         for f in [n.at.x, n.at.y, n.size.w, n.size.h] { h = stir(h, f.to_bits().to_u64()) }
         for p in n.handles { h = stir(stir(h, p.id.to_u64()), if p.kind == .Source { 1 } else { 2 }) }
     }
@@ -26,8 +27,10 @@ priv fn digest(e: Editor<u64, u64>) -> u64 {
     h
 }
 
-/// Whether the graph is valid: sorted ids, no loose or double edge, nothing selected that is gone.
+/// Whether the graph is valid: sorted ids, no loose or double edge, groups that make a tree,
+/// nothing selected that is gone or hidden.
 fn sound(e: Editor<u64, u64>) -> bool {
+    check_parents(e.nodes) catch { _ => return false }
     for i in 1..e.nodes.len() { if e.nodes[i - 1].id.raw >= e.nodes[i].id.raw { return false } }
     for i in 0..e.edges.len() {
         let x = e.edges[i]
@@ -64,7 +67,7 @@ priv fn edit_somehow(mut e: Editor<u64, u64>, mut d: Dice) {
     let a = e.nodes[d.roll(count)].id
     let b = e.nodes[d.roll(count)].id
     let edge = if e.edges.is_empty() { EdgeId { raw: 0 } } else { e.edges[d.roll(e.edges.len())].id }
-    let what = d.roll(20)
+    let what = d.roll(27)
     try {
         if what < 6 {
             let _ = e.connect(Port { node: a, handle: 1 + d.roll(3).to_u32() }, Port { node: b, handle: 1 + d.roll(3).to_u32() }, d.roll(99))?
@@ -77,7 +80,12 @@ priv fn edit_somehow(mut e: Editor<u64, u64>, mut d: Dice) {
         } else if what == 13 { e.remove_edge(edge)?
         } else if what == 16 {
             e.reconnect(edge, Port { node: a, handle: 1 + d.roll(3).to_u32() }, Port { node: b, handle: 1 + d.roll(3).to_u32() })?
-        } else if what == 17 { e.set_options(a, Options { locked: d.roll(2) == 0, hidden: d.roll(2) == 0, z: d.roll(5).to_i32() - 2 })?
+        } else if what == 17 { e.set_options(a, Options { locked: d.roll(2) == 0, hidden: d.roll(2) == 0, z: d.roll(5).to_i32() - 2, group: if d.roll(3) > 0 { .Some(Group { title: d.roll(30).to_f32() }) } else { .None } })?
+        } else if what < 23 && what > 19 { e.set_parent(a, if d.roll(5) == 0 { .None } else { .Some(b) })?
+        } else if what == 23 { let _ = e.add_group([a, b], d.roll(20).to_f32(), Group {}, d.roll(99))?
+        } else if what == 24 { e.ungroup(a)?
+        } else if what == 25 { let _ = e.fit_group(a, d.roll(20).to_f32())?
+        } else if what == 26 { if d.roll(4) == 0 { let _ = e.arrange(Layout {}) }
         } else if what == 18 { let _ = e.bring_to_front([a, b])?
         } else if what == 19 { let _ = e.send_to_back([a, b])?
         } else if what == 14 { e.toggle_node(a)?; e.toggle_edge(edge)?
@@ -139,7 +147,7 @@ priv fn damage(mut doc: Document<u64, u64>, mut d: Dice) {
     let n = d.roll(doc.nodes.len())
     let x = if doc.edges.is_empty() { 0 } else { d.roll(doc.edges.len()) }
     let id = d.roll(doc.next_id + 2)
-    match d.roll(if doc.edges.is_empty() { 8 } else { 14 }) {
+    match d.roll(if doc.edges.is_empty() { 9 } else { 15 }) {
         0 => { doc.nodes[n].id = NodeId { raw: id } }
         1 => { let _ = doc.nodes.remove(n) ?? doc.nodes[n].clone() }
         2 => doc.nodes.push(doc.nodes[n].clone())
@@ -148,11 +156,12 @@ priv fn damage(mut doc: Document<u64, u64>, mut d: Dice) {
         5 => { doc.nodes[n].handles = some_handles(mut d) }
         6 => { doc.view.zoom = d.roll(3).to_f32() }
         7 => { doc.next_id = d.roll(5) }
-        8 => { doc.edges[x].id = EdgeId { raw: id } }
-        9 => { let _ = doc.edges.remove(x) ?? doc.edges[x].clone() }
-        10 => doc.edges.push(doc.edges[x].clone())
-        11 => { doc.edges[x].from.node = NodeId { raw: id } }
-        12 => { doc.edges[x].to.handle = d.roll(5).to_u32() }
+        8 => { doc.nodes[n].parent = .Some(NodeId { raw: id }) }
+        9 => { doc.edges[x].id = EdgeId { raw: id } }
+        10 => { let _ = doc.edges.remove(x) ?? doc.edges[x].clone() }
+        11 => doc.edges.push(doc.edges[x].clone())
+        12 => { doc.edges[x].from.node = NodeId { raw: id } }
+        13 => { doc.edges[x].to.handle = d.roll(5).to_u32() }
         _ => { doc.edges[x].to.node = NodeId { raw: id } }
     }
 }
