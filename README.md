@@ -93,7 +93,7 @@ pub fn main() -> u8 {
 }
 ```
 
-Clone this repository, install Blood 0.0.26, and run it, or the larger example:
+Clone this repository, install Blood 0.0.28, and run it, or the larger example:
 
 ```sh
 blood run examples/hello
@@ -345,7 +345,7 @@ e.remove_node(clean)?
 let _ = e.undo()
 ```
 
-The [full example](examples/core/tour.blood) runs with Blood 0.0.26:
+The [full example](examples/core/tour.blood) runs with Blood 0.0.28:
 
 ```console
 $ blood run examples/core/cli

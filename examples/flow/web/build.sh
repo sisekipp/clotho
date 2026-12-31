@@ -5,7 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
 out="${1:-$root/target/web}"
-rev=5e39bf1df33b6f948a10ad29dc8060682bf0233d # v0.0.26
+rev=c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
 raw="https://raw.githubusercontent.com/anomalyco/blood/$rev/pkg/ui"
 mkdir -p "$out"
 cd "$root"

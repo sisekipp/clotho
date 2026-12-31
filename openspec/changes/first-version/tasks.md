@@ -2,7 +2,7 @@
 
 ## 1. Current compiler
 
-- [ ] 1.1 Update to Blood 0.0.28 with the matching files of the browser host, as a pull request of its own; done when all tests pass, the replay reports the same end state in both builds, and the browser scripts pass
+- [x] 1.1 Update to Blood 0.0.28 with the matching files of the browser host, as a pull request of its own; done when all tests pass, the replay reports the same end state in both builds, and the browser scripts pass
 
 ## 2. Automatic tests
 
@@ -13,7 +13,7 @@
 ## 3. Package
 
 - [ ] 3.1 Move the browser part to `pkg/clotho/web`; done when the example and `examples/hello` work in Chromium with it
-- [ ] 3.2 Notice without WebGPU; done when a browser without it shows the text
+- [ ] 3.2 Drawing without WebGPU; done when a node was dragged in Chromium and in Firefox on Linux, and the picture shows it
 - [ ] 3.3 Version numbers and changelog; done when both packages have version 0.1.0
 - [ ] 3.4 Guide; done when its steps, followed literally in an empty container, lead to an editor in a window and in the browser
 
@@ -27,7 +27,7 @@
 
 ## 5. Completion
 
-- [ ] 5.1 Measure frame times on the Mac for what was added since the last measurement; done when the values are in `docs/canvas.md`
+- [ ] 5.1 Measure frame times on the Mac for what was added since the last measurement, and look at the picture drawn with WebGPU by Blood 0.0.28; done when the values are in `docs/canvas.md`
 - [ ] 5.2 Pull request for the version; done when it is merged
 - [ ] 5.3 Tag `v0.1.0`; done when the commands of the guide work with it in an empty project
 

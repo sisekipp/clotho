@@ -217,7 +217,7 @@ Worth knowing:
 |---|---|
 | Placement, zoom, selection, dragging, connecting, canceling, shortcuts, view only, two canvases | [27 of the tests](../pkg/clotho/canvas_tests.blood) against the real layout and input handling of `ui`, without a window |
 | Same behavior on both platforms | [`replay.mjs`](../examples/flow/web/replay.mjs) plays the inputs of a [native test](../examples/flow/replay_tests.blood) into the WebAssembly build: same end state down to the last bit |
-| Mouse and keyboard in a browser | Chromium on Linux, driven with real input events: Backspace, Delete, undo, redo, select all, Ctrl+click, Shift+drag, Escape, typing in a field, a button in a node, zooming without the page zooming along |
+| Mouse and keyboard in a browser | Chromium on Linux, which has no WebGPU there and draws with Canvas 2D, driven with real input events: Backspace, Delete, undo, redo, select all, Ctrl+click, Shift+drag, Escape, typing in a field, a button in a node, zooming without the page zooming along |
 
 Not tested yet: a trackpad pinch by hand, the shortcuts with Cmd in Chrome on a Mac, Safari and Firefox, Linux and Windows windows.
 
