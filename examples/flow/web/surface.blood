@@ -49,6 +49,19 @@ pub fn take_wanted(handle: u64) -> u32 {
     match s.model.take_wanted() { .None => 0u32, .Some(w) => if w == .Save { 1u32 } else { 2u32 } }
 }
 
+/// Writes what a screen reader has to say as UTF-8 text into `out` and returns its size, or 0 if there is nothing.
+/// If `out` is too small, it writes nothing and keeps the text.
+@export("take_said")
+pub fn take_said(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    let size = s.model.said.len()
+    if size > out.len() { return size.to_u32() }
+    for i in 0..size { out[i] = s.model.said.byte(i) }
+    s.model.said = ""
+    size.to_u32()
+}
+
 /// Writes the graph as UTF-8 text into `out` and returns its size. Writes nothing if `out` is too small.
 @export("write_file")
 pub fn write_file(handle: u64, mut out: [u8]) -> u32 {

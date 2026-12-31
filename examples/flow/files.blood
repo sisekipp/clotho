@@ -31,7 +31,7 @@ pub fn State.open_text(mut s: State, text: str) {
         return
     } }
     s.tell("")
-    s.results = numbers(s.flow.editor)
+    refresh(mut s)
 }
 
 /// Shows a notice in the sidebar until the next one.

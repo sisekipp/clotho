@@ -37,6 +37,12 @@ priv fn title(k: Kind) -> str {
     match k { .Number { .. } => "Number", .Text { .. } => "Text", .Sum => "Sum", .Show => "Show", .Group => "Group" }
 }
 
+/// What a screen reader calls a node.
+priv fn spoken(n: clotho_core.Node<Kind>) -> str {
+    let name = match n.data { .Number { text } | .Text { text } => "${title(n.data)} $text", _ => title(n.data) }
+    if n.options.locked { "$name, locked" } else { move name }
+}
+
 priv fn handles(k: Kind) -> Vec<clotho_core.Handle> {
     match k {
         .Number { .. } => [.{ id: OUT + NUMBER, kind: .Source, side: .Right }]

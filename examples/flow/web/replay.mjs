@@ -2,10 +2,11 @@
 // Run after build.sh: node examples/flow/web/replay.mjs [target/web/surface.wasm]
 import { readFile } from 'node:fs/promises'
 
-const EXPECTED = 10704261463793667045n // REPLAY_DIGEST in replay_tests.blood
+const EXPECTED = 7728535543882684935n // REPLAY_DIGEST in replay_tests.blood
 const TICK = 1, RESIZE = 2, MOVE = 3, DOWN = 4, UP = 5, SCROLL = 6, KEY = 7
 const CMD = 1, SHIFT = 2, REPEAT = 16, RIGHT = 1 << 16
 const ARROW_DOWN = 63233
+const TAB = 9, ENTER = 13
 
 const { instance: { exports: e } } = await WebAssembly.instantiate(await readFile(process.argv[2] ?? 'target/web/surface.wasm'), {})
 e.__wasm_call_ctors?.()
@@ -80,6 +81,13 @@ drag(0, 952, 331, 952, 331)
 drag(0, 80, 285, 80, 285)
 drag(0, 912, 165, 788, 700)
 drag(0, 925, 679, 1068, 300)
+step(KEY, 0, TAB, 0)
+step(TICK, 0, 0, 0, 20)
+step(KEY, 0, ENTER, 0)
+step(KEY, 0, ARROW_DOWN, 0)
+step(KEY, CMD, ARROW_DOWN, 0)
+step(KEY, SHIFT, ENTER, 0)
+step(KEY, SHIFT, ARROW_DOWN, 0)
 
 const digest = BigInt.asUintN(64, e.state_digest(handle))
 console.log(digest === EXPECTED ? 'ok: both builds end in the same state' : `different end state: ${digest}, expected ${EXPECTED}`)

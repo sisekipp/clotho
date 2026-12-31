@@ -187,6 +187,30 @@ Worth knowing:
 - Dragging a node that sticks out of its group takes it out if the pointer is outside.
 - An earlier version of Clotho ignores groups, so it shows them as ordinary nodes.
 
+## Keyboard and screen reader
+
+Added with the change [accessibility](../openspec/changes/accessibility/proposal.md).
+
+Tested: [15 tests](../pkg/clotho/focus_tests.blood) with the real focus of `ui`, reading names from the tree that it hands to the screen reader. In Chromium on Linux, the example was used with keys alone: reach, select, move, go, delete and undo, and typing in a field. Every control has a name. The replay does the same in both builds, with the same end state.
+
+500 nodes and 600 edges, all visible, in WebAssembly under Node on Linux, the builds taking turns. Median and 95th percentile of the first of four runs. The other runs were slower as a whole, by the same proportion:
+
+| | Before | Now | Now, with the nodes in 25 groups |
+|---|---|---|---|
+| Pan | 6.7 / 10.6 ms | 8.4 / 13.6 ms | 9.3 / 14.8 ms |
+| Drag a node | 5.8 / 11.0 ms | 7.5 / 13.8 ms | 8.6 / 15.2 ms |
+
+With `focusable = false`, it takes as long as before. In the browser, up to 500 HTML buttons come on top, which these times do not contain.
+
+Not tested: a screen reader, neither VoiceOver on the Mac nor any other, and the frame rate on the Mac.
+
+Worth knowing:
+
+- An edge with a label is reached twice: its label comes before the nodes, because it is drawn there, and the edge again after its node.
+- The ring for an edge sits where the middle of an edge with the standard look is. For an own path, it can lie beside the edge.
+- Names are not looked up again by themselves. Without a new `name_nodes`, a new node is called by its number.
+- After a click, the canvas has the focus, not the node.
+
 ## What was tested
 
 | What | How |
@@ -201,7 +225,9 @@ Not tested yet: a trackpad pinch by hand, the shortcuts with Cmd in Chrome on a 
 
 | Limit | How we deal with it |
 |---|---|
-| A button or field below another node still reacts, because `ui` does not count a plain box as a cover | A node on top of another one gets an invisible pane of the canvas underneath |
+| A button or field below another node still reacts, because `ui` does not count a plain box as a cover | Every node has an invisible box underneath that takes presses, which is also what gets the focus |
+| While a button is down, `ui` reports places as if the pressed box had not moved | The canvas remembers where its corner was at the press |
+| The focus arrives before the press that caused it, and does not say so | The view follows the focus a millisecond later, and not at all if a press came in between |
 | The browser adapter drops modifier keys, Delete, Backspace and shortcuts | [`app.js`](../examples/flow/web/app.js) adds them in front of the unchanged adapter |
 | In the browser, a text stays on one line, and a change of the state without an input is not drawn | The example breaks the notice in its sidebar itself, and `app.js` sends a resize after opening a file |
 | The browser adapter draws twice per wheel event | `app.js` hands all wheel events of a frame on as one movement |

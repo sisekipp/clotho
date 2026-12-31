@@ -18,6 +18,8 @@ priv fn stack<N, E>(f: Flow<N, E>) -> Vec<u64> {
 
 priv fn is_group<N>(n: clotho_core.Node<N>) -> bool { n.options.group is .Some(_) }
 
+priv fn is_group_id<N, E>(f: Flow<N, E>, id: clotho_core.NodeId) -> bool { if f.editor.node(id) is .Some(n) { is_group(n) } else { false } }
+
 /// Whether a node shows: neither it nor a group around it is hidden.
 priv fn is_visible<N, E>(f: Flow<N, E>, n: clotho_core.Node<N>) -> bool {
     if n.options.hidden { return false }

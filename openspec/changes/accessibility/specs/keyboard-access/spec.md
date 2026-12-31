@@ -25,8 +25,8 @@ The canvas SHALL let Tab reach the visible edges of the node that has the focus,
 - **THEN** the focus was on both edges and is on the next node
 
 #### Scenario: Edge with a label
-- **WHEN** one of these edges has a label
-- **THEN** it is reached once
+- **WHEN** an edge has a label, and the user reaches the label with Tab and presses Enter
+- **THEN** the edge is selected, and no button in the label was pressed
 
 ### Requirement: Select with the keyboard
 The canvas SHALL select the focused node or edge with Enter or Space, add or remove it with Cmd, Ctrl or Shift, and clear the selection with Escape.

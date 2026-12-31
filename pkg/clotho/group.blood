@@ -8,7 +8,8 @@ priv fn title_of<N>(n: clotho_core.Node<N>, r: clotho_core.Rect) -> clotho_core.
 }
 
 /// The boxes of all groups, below the edges.
-priv fn draw_groups<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size) {
+@inline
+priv fn draw_groups<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, wrap: |Msg| -> M, look: |clotho_core.Edge<E>| -> EdgeLook) {
     if !has_groups(f) { return }
     let zoom = f.editor.viewport.zoom()
     let target: Option<clotho_core.NodeId> = if landing(f) is .Some((id, _)) { id } else { .None }
@@ -18,16 +19,24 @@ priv fn draw_groups<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core
         // They come first.
         if !is_group(n) { break }
         let r = f.node_rect(n)
-        if r.x + r.w <= 0.0 || r.y + r.h <= 0.0 || r.x >= area.w || r.y >= area.h { continue }
+        if !is_near(f, world_rect(f, n), area) && !stays_drawn(f, n.id) { continue }
         let marked = target == .Some(n.id)
-        let look = v.style(ui.Style {
+        let paint = v.style(ui.Style {
             bg: .Some(if marked { f.colors.selected.with_alpha(0.15) } else { f.colors.group })
             border: .Some(if marked { f.colors.selected } else { f.colors.group_border })
             border_w: if marked { std.f32.max(2.0 * zoom, 1.5) } else { std.f32.max(zoom, 1.0) }
             radius: f.corner * zoom
         })
-        v.row_at("group", n.id.to_u64(), hung(r.x + r.w, r.y + r.h)) { mut v => v.rect("box", ui.Box { style: look, w: .Fixed(r.w), h: .Fixed(r.h) }) }
+        v.row_at("group", n.id.to_u64(), hung(r.x + r.w, r.y + r.h)) { mut v => v.rect("box", ui.Box { style: paint, w: .Fixed(r.w), h: .Fixed(r.h) }) }
+        if f.focusable { group_stop(f, mut v, area, n, r, wrap, look) }
     }
+}
+
+/// The place of a group for the keyboard. Edges lie above it, but have no box of their own, so a press on one arrives here.
+@inline
+priv fn group_stop<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, r: clotho_core.Rect, wrap: |Msg| -> M, look: |clotho_core.Edge<E>| -> EdgeLook) {
+    let through = Through { node: .Some(n.id), label: .None, canvas: v.scope_id(), whole: false }
+    stop(f, mut v, "stop", n.id.to_u64(), area, r, .Node { id: n.id }, f.editor.is_node_selected(n.id), node_name(f, n.id), through, { m => wrap(with_edge(f, m, look)) })
 }
 
 priv fn has_groups<N, E>(f: Flow<N, E>) -> bool {

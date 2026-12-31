@@ -16,12 +16,12 @@ pub fn edge_label<M: std.Storable, N, E>(
     let zoom = p.zoom
     let m = along(measured(move p), 0.5)
     let r = clotho_core.Rect { x: m.x - size.w * zoom * 0.5, y: m.y - size.h * zoom * 0.5, w: size.w * zoom, h: size.h * zoom }
-    let own = Through { node: .None, label: .Some(e.id), canvas: v.scope_id() }
+    let own = Through { node: .None, label: .Some(e.id), canvas: v.scope_id(), whole: true }
     // Its pane has to outlast the gesture, also outside of the canvas.
     let held = if f.through is .Some(t) { t.label == .Some(e.id) } else { false }
     let shows = r.x + r.w > 0.0 && r.y + r.h > 0.0 && r.x < area.w && r.y < area.h
     if !shows && !held { return }
-    pane(f, mut v, "label-pane", e.id.to_u64(), area, r, own, wrap)
+    stop(f, mut v, "label-stop", e.id.to_u64(), area, r, .Edge { id: e.id }, f.editor.is_edge_selected(e.id), edge_name(f, e), own, wrap)
     if shows {
         let q = content_zoom(f)
         let slot = v.open_row_at("label", e.id.to_u64(), hung(r.x + r.w, r.y + r.h))
@@ -31,14 +31,16 @@ pub fn edge_label<M: std.Storable, N, E>(
         v.end(move frame)
         v.end(move slot)
     }
+    // The boxes of the nodes cover it.
+    if f.focusable { return }
     // A node above the label is no control for `ui` either, so a press on it would reach the label.
     let covers = v.open_stack_at("label-covers", e.id.to_u64(), ui.Box { w: .Fill, h: .Fill })
     for n in f.editor.nodes() {
         // Groups lie below the edges.
         if is_group(n) || !is_visible(f, n) { continue }
-        let over = Through { node: .Some(n.id), label: .Some(e.id), canvas: own.canvas }
+        let over = Through { node: .Some(n.id), label: .Some(e.id), canvas: own.canvas, whole: false }
         let at = f.node_rect(n)
-        if (shows && at.touches(r)) || f.through == .Some(over) { pane(f, mut v, "pane", n.id.to_u64(), area, at, over, wrap) }
+        if (shows && at.touches(r)) || is_held(f, over) { pane(f, mut v, "pane", n.id.to_u64(), area, at, over, wrap) }
     }
     v.end(move covers)
 }

@@ -46,6 +46,20 @@ function serve(own, handle) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
+// What Clotho announces goes into a live region of the page.
+const said = document.getElementById('said')
+function speak(own, handle) {
+  const count = own.take_said(handle, 0, 0) >>> 0
+  if (!count) return
+  const ptr = own.blood_alloc(count, 1) >>> 0
+  own.take_said(handle, ptr, count)
+  const text = new TextDecoder().decode(new Uint8Array(own.memory.buffer, ptr, count))
+  own.blood_free(ptr, count)
+  // Screen readers stay silent if the text is the same as before.
+  said.textContent = ''
+  setTimeout(() => said.textContent = text, 50)
+}
+
 const instantiate = WebAssembly.instantiate
 WebAssembly.instantiate = async (...args) => {
   const { module, instance } = await instantiate.apply(WebAssembly, args)
@@ -72,7 +86,7 @@ WebAssembly.instantiate = async (...args) => {
     }
     surface.classList.toggle('light', !own.state_dark(handle))
     if (kind === RESIZE) size = [a, b]
-    if (kind === UP || kind === KEY || kind === ACTION) serve(own, handle)
+    if (kind === UP || kind === KEY || kind === ACTION) { serve(own, handle); speak(own, handle) }
     return done
   }
   // The host reads the shapes and texts of a frame before the characters. The last call is the moment to
@@ -217,12 +231,15 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
 const isText = node => node?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node?.tagName)
 // The host forwards only keys whose name is a single character. These are the codes of `ui.engine`.
 const NAMED = { Backspace: '\x7f', Delete: '\uF728', ArrowUp: '\uF700', ArrowDown: '\uF701', ArrowLeft: '\uF702', ArrowRight: '\uF703' }
+// With Cmd or Ctrl, they add a node or an edge to the selection. The host handles them without.
+const PICK = { Enter: '\r', ' ': ' ' }
 
 window.addEventListener('keydown', e => {
   if (passing || e.defaultPrevented || e.isComposing || isText(e.target)) return
   const mods = modsOf(e)
   const letter = (mods === CMD ? WITH_CMD : mods === (CMD | SHIFT) ? WITH_CMD_SHIFT : /$^/).test(e.key) ? e.key.toLowerCase() : null
-  const key = letter ?? (mods === 0 || mods === SHIFT && e.key.startsWith('Arrow') ? NAMED[e.key] : null)
+  const arrow = e.key.startsWith('Arrow')
+  const key = letter ?? (mods === 0 || arrow && (mods === SHIFT || mods === CMD) ? NAMED[e.key] : mods === CMD ? PICK[e.key] : null)
   if (!key) return
   keyMods = mods | (e.repeat ? REPEAT : 0)
   // The host prevents the browser's own reaction only if the canvas owns the keyboard.
