@@ -6,9 +6,9 @@
 
 ## 2. Automatic tests
 
-- [ ] 2.1 Jobs "Tests" and "Install"; done when both are green on a pull request, and a deliberately broken snippet turns them red
-- [ ] 2.2 Job "Browser" with the scripts that were run by hand so far; done when it is green, and a deliberately broken drag turns it red
-- [ ] 2.3 Job "Window"; done when it is green and keeps the picture of the window
+- [x] 2.1 Jobs "Tests" and "Install"; done when both are green on a pull request, and a deliberately broken snippet turns them red
+- [x] 2.2 Job "Browser" with the scripts that were run by hand so far; done when it is green, and a deliberately broken drag turns it red
+- [x] 2.3 Job "Window"; done when it is green and keeps the picture of the window
 
 ## 3. Package
 
@@ -20,7 +20,7 @@
 ## 4. Platforms
 
 - [ ] 4.1 Find out what Safari, Firefox and Windows can do on GitHub's machines; done when the design says what runs there
-- [ ] 4.2 Linux window with mouse and keyboard, under X11; done when the scenario "Drag a node" passes
+- [x] 4.2 Linux window with mouse and keyboard, under X11; done when the scenario "Drag a node" passes
 - [ ] 4.3 Safari and Firefox; done when the example was used there, or the table names what stopped it
 - [ ] 4.4 Windows; done when the example was opened there, or the table names what stopped it
 - [ ] 4.5 Table of platforms; done when it is in the README and every entry names how it was checked

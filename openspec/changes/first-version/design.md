@@ -73,6 +73,10 @@ Alternative: *point to the example.* Then everybody copies 300 lines, has to fin
 
 Blood offers a [ready-made step](https://github.com/anomalyco/blood/blob/v0.0.28/docs/releasing.md) that installs the pinned compiler. The jobs only read the repository and have no secrets.
 
+The scripts are in `tests/`, so that everybody can run them on their own machine. What the browser tests check, they read from the graph in the program and not from pictures. Only one test compares pictures, to notice when nothing is drawn.
+
+Code samples stand line by line in an example, and `tests/snippets.mjs` compares them. The browser tests found the first mistake at once: the toolbar of a node was a control without a name. It is called "Tools for Sum" now.
+
 Whether Safari, Firefox and Windows get far enough on GitHub's machines, which have no graphics card, is open. Task 4.1 finds out first. What does not work there is tried by hand or listed as not tested.
 
 ### 5. "Works" means tried
