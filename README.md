@@ -222,6 +222,23 @@ An empty list switches a command off, and keys that the canvas does not use reac
 movement of the pointer then costs time in a large graph. In the browser, [`app.js`](examples/flow/web/app.js) decides which keys with
 Cmd or Ctrl reach Blood at all, so add your own there.
 
+### Keyboard and screen reader
+
+Tab goes from node to node, through the controls inside, and to the edges of the node that has the focus. Enter or Space selects, with
+Shift, Cmd or Ctrl it adds, and Escape clears the selection. Cmd or Ctrl with an arrow key goes to the next node in that direction, also
+outside of the view. Everything else works as after a click. Tell screen readers what your nodes are called, again after each change:
+
+```blood
+s.flow.name_nodes({ n => n.data.clone() })                               // an edge is then "Edge from spin to weave"
+if s.flow.take_announcement() is .Some(text) { s.said = move text }      // "Moved to 120, 40", after `update`
+s.flow.words = clotho.Words { canvas: "Leinwand", node: "Knoten {id}", ..clotho.Words.english() }
+s.flow.focusable = false                                                 // as if nodes were not there for the keyboard
+```
+
+Your program passes announcements on: in the browser to a live region of the page, as [`app.js`](examples/flow/web/app.js) does, and in a
+window that you opened yourself with `Window.a11y_announce`. `ui.run` has no way for that yet. Blood has
+[no screen reader support on Linux](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md), and connecting two nodes needs a pointer.
+
 ### Minimap, buttons and automatic layout
 
 In a large graph, add an overview and buttons for zooming, fitting and locking. They go into the body of the canvas, after the nodes:
@@ -308,7 +325,7 @@ file dialogs on macOS and in the browser.
 | [**Nodes**](openspec/changes/node-options/proposal.md) | Resize with the mouse, toolbar, lock or hide single nodes, bring to front | [Done](docs/canvas.md#nodes) |
 | **Size from the content** | Nodes that grow with what is in them. Blood's `ui` [has to report sizes first](openspec/changes/node-options/design.md#7-no-size-from-the-content-yet) | Later |
 | [**Groups**](openspec/changes/groups/proposal.md) | Nodes inside of nodes that move together, dragged in and out | [Done](docs/canvas.md#groups) |
-| [**Accessibility**](openspec/changes/accessibility/proposal.md) | Reach nodes and edges with the keyboard and a screen reader | Planned |
+| [**Accessibility**](openspec/changes/accessibility/proposal.md) | Reach nodes and edges with the keyboard and a screen reader | [Done](docs/canvas.md#keyboard-and-screen-reader) |
 | **First version** | A package to install, automatic tests, a guide, Safari, Firefox, Linux and Windows | Later |
 
 Feasibility comes first because `ui` was not made for this: it has no freely placed elements and no viewport to pan and zoom. A

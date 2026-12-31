@@ -35,7 +35,7 @@ Alternative: *only one stop for the whole canvas, and arrow keys inside.* Cheape
 
 The visible edges that start or end at this node follow after its content. With all 600 edges as stops, as in React Flow, nobody would get through a graph with Tab. While the focus is on an edge, the edges of the same node stay reachable.
 
-An edge label that reacts to the pointer is a stop in `ui` in any case. It gets the name of its edge and stands for it, so the edge is not a stop twice.
+An edge label that reacts to the pointer is a stop in `ui` in any case, before the nodes. It gets the name of its edge, and selecting works there too. The edge is a stop again at its node, because the canvas cannot tell there whether a label was drawn.
 
 ### 3. Selecting is a step of its own
 
@@ -52,10 +52,12 @@ Tab does the same with a node that is partly outside. React Flow does this as we
 ### 5. Names come from the application
 
 ```blood
-clotho.nodes_with(s.flow, mut v, area, { m => Msg.Flow(m) }, { n => title(n) }) { mut v, n, move look => card(mut v, n, look) }
+s.flow.name_nodes({ n => title(n) })
 ```
 
-`nodes` stays and calls a node "Node 3". An edge is called "Edge from Number to Sum", made from the names of its nodes. These texts, those of the buttons and those of the announcements are in `s.flow.words`, in English, and can be replaced to translate them.
+The canvas remembers the names until the next call. A node without one is called "Node 3". An edge is called "Edge from Number to Sum", made from the names of its nodes. These texts, those of the buttons and those of the announcements are in `s.flow.words`, in English, and can be replaced to translate them.
+
+This plan first had a function `nodes_with` that asks for the name of every node while drawing. But the boxes of groups and the labels of edges are drawn elsewhere and need names too. A function in `Flow` would have solved that, but Blood cannot keep a state with a function in it between two calls from the browser.
 
 Alternative: *the canvas takes the first text in a node.* It is often a number or empty, and the content is not drawn yet when the name is needed.
 
@@ -63,7 +65,7 @@ Alternative: *the canvas takes the first text in a node.* It is often a number o
 
 `s.flow.take_announcement()` returns a text after the user moved nodes with the keyboard, deleted something, or undid it. How it is spoken depends on where the program runs:
 
-- In the browser, the page can call [`announce`](https://github.com/anomalyco/blood/blob/dev/pkg/ui/web/js/host.js) of Blood's adapter. The example does.
+- In the browser, the page puts it into a live region, as the example does. Blood's adapter has a function for that, but starts by itself and does not hand it out.
 - On the desktop, a program that opens its window itself can call `Window.a11y_announce`. With `ui.run`, as in the examples, it has no access to the window. There, a screen reader still reads names and the selection, but not where a node was moved.
 
 ### 7. No connecting with the keyboard yet
@@ -85,9 +87,17 @@ Program time per frame in WebAssembly under Node on Linux, median / 95th percent
 
 In headless Chromium without a GPU, the 500 HTML buttons and the stops together add about 3 to 6 ms of work per frame. How much it is on a real screen has to be measured.
 
+After building: see [Keyboard and screen reader](../../../docs/canvas.md#keyboard-and-screen-reader).
+
+## Found while building
+
+- Moving the focus to a node outside of the view works, because `ui` waits for the next drawing if the target is not there yet.
+- `ui` brings the focus before the press that caused it. So the view follows a millisecond later, unless a press came in between.
+- While a button is down, `ui` reports places relative to where the box was at the press. The canvas remembers its own corner from that moment.
+- A node with the focus, or one that took a press, is drawn also outside of the view. Otherwise both would be lost.
+
 ## Risks / Trade-offs
 
 - [Every frame costs about a quarter more with 500 visible nodes] → Measured on the Mac before it is documented. If Chrome no longer keeps to 16.7 ms, stops are left out below the zoom at which names disappear. `focusable = false` brings back the time of today.
-- [Moving the focus to a node that is not drawn yet may fail in `ui`] → Tried first, see [tasks](tasks.md). Otherwise the view moves first and the focus follows one frame later.
 - [Tab takes long to leave a large graph] → The same as in React Flow. Shift+Tab, or one click outside of the canvas.
 - [Names cannot be checked by a test alone] → Tests check the names. Whether VoiceOver reads them well has to be tried by hand on the Mac.

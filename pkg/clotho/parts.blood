@@ -27,6 +27,7 @@ pub fn minimap<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: cl
     let panel = v.open_stack("map", panel(f, mut v, MAP))
     draw_map(f, mut v, area)
     v.end(move panel)
+    v.describe_label(f.words.minimap)
     v.on_input_masked(map_wanted(f)) { move ev =>
         match read_map(ev, area, canvas) { .Some(m) => .Send(wrap(m)), .None => .Pass }
     }
@@ -42,10 +43,10 @@ pub fn controls<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: c
     defer v.end(move bar)
     let at = middle(area)
     let view = f.editor.viewport
-    knob(f, mut v, "Zoom in", .Plus, view.zoomed(at, ZOOM_STEP) != view, wrap(Msg.Zoom { at, by: ZOOM_STEP }))
-    knob(f, mut v, "Zoom out", .Minus, view.zoomed(at, 1.0 / ZOOM_STEP) != view, wrap(Msg.Zoom { at, by: 1.0 / ZOOM_STEP }))
-    knob(f, mut v, "Fit", .Frame, !f.editor.nodes().is_empty(), wrap(Msg.Fit { area }))
-    knob(f, mut v, if f.view_only { "Unlock" } else { "Lock" }, if f.view_only { .Locked } else { .Open }, true, wrap(Msg.Lock))
+    knob(f, mut v, "in", f.words.zoom_in, .Plus, view.zoomed(at, ZOOM_STEP) != view, wrap(Msg.Zoom { at, by: ZOOM_STEP }))
+    knob(f, mut v, "out", f.words.zoom_out, .Minus, view.zoomed(at, 1.0 / ZOOM_STEP) != view, wrap(Msg.Zoom { at, by: 1.0 / ZOOM_STEP }))
+    knob(f, mut v, "fit", f.words.fit, .Frame, !f.editor.nodes().is_empty(), wrap(Msg.Fit { area }))
+    knob(f, mut v, "lock", if f.view_only { f.words.unlock } else { f.words.lock }, if f.view_only { .Locked } else { .Open }, true, wrap(Msg.Lock))
 }
 
 priv fn middle(area: clotho_core.Size) -> clotho_core.Point { .{ x: area.w * 0.5, y: area.h * 0.5 } }
@@ -146,9 +147,9 @@ priv fn map_move<N, E>(mut f: Flow<N, E>, at: clotho_core.Point) -> Change {
 priv enum Sign { Plus, Minus, Frame, Open, Locked }
 
 /// A button with a drawn sign. Its name is there for screen readers, in invisible ink.
-priv fn knob<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, name: str, sign: Sign, useful: bool, move msg: M) {
+priv fn knob<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, name: str, sign: Sign, useful: bool, move msg: M) {
     let ink = if useful { f.colors.sign } else { f.colors.edge }
-    v.stack(name, ui.Box { w: .Fixed(BUTTON), h: .Fixed(BUTTON) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(BUTTON), h: .Fixed(BUTTON) }) { mut v =>
         let quiet = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if useful { f.colors.panel_border } else { ui.Color.clear() }), color: .Some(ui.Color.clear()), text_trim: .Cap, font: ui.Font.sized(4.0, ui.FACE_REGULAR), pad: ui.Insets.xy(0.0, 0.0) })
         v.button_box("press", name, .Fixed(BUTTON), .Fixed(BUTTON), quiet, move msg)
         v.canvas_static("sign", ui.Size { w: BUTTON, h: BUTTON }) { mut c =>

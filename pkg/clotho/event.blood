@@ -45,6 +45,11 @@ pub struct Keys {
     pub right: Vec<ui.KeyChord>
     pub up: Vec<ui.KeyChord>
     pub down: Vec<ui.KeyChord>
+    /// Take the keyboard to the nearest node in this direction.
+    pub go_left: Vec<ui.KeyChord>
+    pub go_right: Vec<ui.KeyChord>
+    pub go_up: Vec<ui.KeyChord>
+    pub go_down: Vec<ui.KeyChord>
 }
 
 /// The keys that everyone expects.
@@ -54,10 +59,12 @@ pub fn Keys.standard() -> Keys {
         undo: [ui.cmd("z")], redo: [ui.cmd_shift("z")], select_all: [ui.cmd("a")]
         copy: [ui.cmd("c")], cut: [ui.cmd("x")], paste: [ui.cmd("v")]
         left: [plain_key(.Left)], right: [plain_key(.Right)], up: [plain_key(.Up)], down: [plain_key(.Down)]
+        go_left: [cmd_key(.Left)], go_right: [cmd_key(.Right)], go_up: [cmd_key(.Up)], go_down: [cmd_key(.Down)]
     }
 }
 
 priv fn plain_key(key: ui.KeyIn) -> ui.KeyChord { ui.keys(key, ui.Mods {}) }
+priv fn cmd_key(key: ui.KeyIn) -> ui.KeyChord { ui.keys(key, ui.Mods { cmd: true }) }
 
 /// The command for a pressed key, or `None` if the key is not for the canvas.
 priv fn command<N, E>(f: Flow<N, E>, key: ui.KeyIn, mods: ui.Mods, repeat: bool, area: clotho_core.Size) -> Option<Msg> {
@@ -172,6 +179,7 @@ priv fn push(at: f32, len: f32) -> f32 {
 priv fn types(k: Keys) -> bool {
     writes(k.delete) || writes(k.undo) || writes(k.redo) || writes(k.select_all) || writes(k.copy) || writes(k.cut)
         || writes(k.paste) || writes(k.left) || writes(k.right) || writes(k.up) || writes(k.down)
+        || writes(k.go_left) || writes(k.go_right) || writes(k.go_up) || writes(k.go_down)
 }
 
 priv fn writes(keys: [ui.KeyChord]) -> bool {

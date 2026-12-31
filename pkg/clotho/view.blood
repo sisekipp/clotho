@@ -18,21 +18,23 @@ pub fn Look.px(l: Look, size: f32) -> f32 { size * l.q }
 
 /// A node canvas of size `area`. Call [[nodes]] in `body` to show the nodes. `wrap` turns a message of the canvas into yours, for [[Flow.update]].
 @inline
-pub fn canvas<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: clotho_core.Size, wrap: |Msg| -> M, body: |mut ui.View<M>| -> ()) {
+pub fn canvas<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: clotho_core.Size, wrap: |Msg| -> M, body: |mut ui.View<M>| -> ()) {
     canvas_with(f, mut v, key, area, wrap, { _e => EdgeLook {} }, body)
 }
 
 /// As [[canvas]], with edges that look as `look` says. It is asked for every edge in every frame.
 @inline
-pub fn canvas_with<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: clotho_core.Size, wrap: |Msg| -> M, look: |clotho_core.Edge<E>| -> EdgeLook, body: |mut ui.View<M>| -> ()) {
+pub fn canvas_with<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: clotho_core.Size, wrap: |Msg| -> M, look: |clotho_core.Edge<E>| -> EdgeLook, body: |mut ui.View<M>| -> ()) {
     let back = v.style(ui.Style { bg: .Some(f.colors.background), clip_children: true })
     let root = v.open_stack(key, ui.Box { style: back, w: .Fixed(area.w), h: .Fixed(area.h) })
     draw_grid(f, mut v, area)
-    draw_groups(f, mut v, area)
+    let here = v.scope_id()
+    draw_groups(f, mut v, area, wrap, look)
     edges(f, mut v, area, look)
     body(mut v)
     overlay(f, mut v, area, look)
     v.end(move root)
+    v.describe_label(f.words.canvas)
     let mask = if f.hovering && !f.busy() { wanted(f).with(.Move).with(.Leave) } else { wanted(f) }
     v.on_input_masked(mask) { move ev =>
         if !f.busy() && (ev.kind is .Move | .Leave) {
@@ -40,15 +42,19 @@ pub fn canvas_with<M, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, area: cl
             let on: Option<On> = if ev.kind is .Leave { .None } else if f.over is .Some(id) { .Some(.Edge { id }) } else { .Some(on_of(hit(f, at, edge_at(f, at, look)))) }
             return if on == f.hover { .Pass } else { .Send(wrap(Msg.Hover { on })) }
         }
-        match read(f, ev, area, .None) {
-            .Some(m) => {
-                let m = m
-                if m is .Down { at, add, area, through, twice, size, .. } { m = .Down { at, add, area, edge: edge_at(f, at, look), through, twice, size } }
-                if m is .Right { at, through, .. } { m = .Right { at, edge: edge_at(f, at, look), through } }
-                .Send(wrap(m))
-            }
-            .None => .Pass
-        }
+        match read(f, ev, area, .None, here) { .Some(m) => .Send(wrap(with_edge(f, m, look))), .None => .Pass }
+    }
+}
+
+/// Adds the edge that shows where a button went down.
+@inline
+priv fn with_edge<N, E>(f: Flow<N, E>, m: Msg, look: |clotho_core.Edge<E>| -> EdgeLook) -> Msg {
+    let at = match m { .Down { at, .. } | .Right { at, .. } => at, _ => return m }
+    let edge = edge_at(f, at, look)
+    match m {
+        .Down { at, add, area, through, twice, size, .. } => .Down { at, add, area, edge, through, twice, size }
+        .Right { at, through, .. } => .Right { at, edge, through }
+        _ => m
     }
 }
 
@@ -63,7 +69,7 @@ pub fn nodes<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clot
     for i in order {
         let n = f.editor.nodes()[i]
         let at = world_rect(f, n)
-        if is_near(f, at, area) { one_node(f, mut v, area, n, at, touches_any(at, below), wrap, body) }
+        if is_near(f, at, area) || stays_drawn(f, n.id) { one_node(f, mut v, area, n, at, touches_any(at, below), wrap, body) }
         below.push(title_of(n, at))
     }
 }
@@ -73,13 +79,18 @@ pub fn nodes<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clot
 @inline
 pub fn node<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
     let at = world_rect(f, n)
-    if is_visible(f, n) && is_near(f, at, area) { one_node(f, mut v, area, n, at, covers(f, n, at), wrap, body) }
+    if is_visible(f, n) && (is_near(f, at, area) || stays_drawn(f, n.id)) { one_node(f, mut v, area, n, at, covers(f, n, at), wrap, body) }
 }
 
 /// Whether any of this place in world units is inside of the canvas.
 priv fn is_near<N, E>(f: Flow<N, E>, at: clotho_core.Rect, area: clotho_core.Size) -> bool {
     let r = f.editor.viewport.rect_to_view(at)
     r.x + r.w > 0.0 && r.y + r.h > 0.0 && r.x < area.w && r.y < area.h
+}
+
+/// Whether a node has to be there although nobody sees it: it has the keyboard, or it took the press of this gesture.
+priv fn stays_drawn<N, E>(f: Flow<N, E>, id: clotho_core.NodeId) -> bool {
+    f.focusable && (f.near == .Some(id) || (f.through is .Some(t) && t.node == .Some(id) && t.label is .None))
 }
 
 priv fn touches_any(r: clotho_core.Rect, others: [clotho_core.Rect]) -> bool {
@@ -90,26 +101,31 @@ priv fn touches_any(r: clotho_core.Rect, others: [clotho_core.Rect]) -> bool {
 /// A node at the place `at` in world units. `over` says whether it lies on top of another one.
 @inline
 priv fn one_node<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, n: clotho_core.Node<N>, at: clotho_core.Rect, over: bool, wrap: |Msg| -> M, body: |mut ui.View<M>, clotho_core.Node<N>, move Look| -> ()) {
-    let size = clotho_core.Size { w: at.w, h: at.h }
     let r = f.editor.viewport.rect_to_view(at)
-    let through = Through { node: .Some(n.id), label: .None, canvas: v.scope_id() }
-    if f.through == .Some(through) || over {
+    let through = Through { node: .Some(n.id), label: .None, canvas: v.scope_id(), whole: false }
+    let selected = f.editor.is_node_selected(n.id)
+    // That of a group lies below the edges, and does not cover the title of another one.
+    if f.focusable && !is_group(n) {
+        stop(f, mut v, "stop", n.id.to_u64(), area, r, .Node { id: n.id }, selected, node_name(f, n.id), through, wrap)
+    } else if is_held(f, through) || over {
         pane(f, mut v, "pane", n.id.to_u64(), area, r, through, wrap)
+        v.describe_label(node_name(f, n.id))
     }
+    let size = clotho_core.Size { w: at.w, h: at.h }
     let zoom = f.editor.viewport.zoom()
     let q = content_zoom(f)
     let slot = v.open_row_ix(n.id.to_u64(), hung(r.x + r.w, r.y + r.h))
-    defer v.end(move slot)
     // The frame ends in the corner that the slot hangs it from, so it is scaled around that corner.
     let scaled = v.style(ui.Style { scale: zoom / q, anchor_x: 1.0, anchor_y: 1.0 })
     let frame = v.open_stack("node", ui.Box { style: scaled, w: .Fixed(size.w * q), h: .Fixed(size.h * q) })
-    defer v.end(move frame)
-    let selected = f.editor.is_node_selected(n.id)
     let title = title_of(n, at)
     let content = v.open_col("content", ui.Box { w: .Fixed(title.w * q), h: .Fixed(title.h * q) })
     body(mut v, n, move Look { selected, zoom, size: .{ w: title.w, h: title.h }, q })
     v.end(move content)
     trim(f, mut v, n, size, q, selected)
+    v.end(move frame)
+    v.end(move slot)
+    if f.focusable && f.near == .Some(n.id) { edge_stops(f, mut v, area, n.id, wrap) }
 }
 
 /// `ui` gives a press to the topmost control, and a box is none. So that a button or field below this
@@ -125,12 +141,8 @@ priv fn pane<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, 
     let inner = v.open_row("inner", hung(area.w - r.x, area.h - r.y))
     defer v.end(move inner)
     v.rect("all", ui.Box { w: .Fixed(area.w), h: .Fixed(area.h) })
-    // The canvas does not know where labels are. It gets the same movement after this.
-    let hovers = f.hovering && !f.busy() && through.node is .None
-    let mask = if hovers { wanted(f).with(.Move).with(.Leave) } else { wanted(f) }
-    v.on_input_masked(mask) { move ev =>
-        let m = if hovers && (ev.kind is .Move | .Leave) { over_label(f, through.label, ev.kind is .Move) } else { read(f, ev, area, .Some(through)) }
-        match move m { .Some(m) => .Send(wrap(m)), .None => .Pass }
+    v.on_input_masked(wanted(f)) { move ev =>
+        match read(f, ev, area, .Some(through), through.canvas) { .Some(m) => .Send(wrap(m)), .None => .Pass }
     }
 }
 
@@ -217,7 +229,7 @@ priv fn wanted<N, E>(f: Flow<N, E>) -> ui.InputMask {
 }
 
 /// What an input means for the canvas, or `None` if it is not for the canvas.
-priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent, area: clotho_core.Size, through: Option<Through>) -> Option<Msg> {
+priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent, area: clotho_core.Size, through: Option<Through>, canvas: ui.Id) -> Option<Msg> {
     let at = clotho_core.Point { x: ev.x, y: ev.y }
     // `ui` reports Ctrl as `cmd` outside of macOS.
     let cmd = ev.mods.cmd
@@ -231,7 +243,9 @@ priv fn read<N, E>(f: Flow<N, E>, ev: ui.InputEvent, area: clotho_core.Size, thr
         .Up { .. } => .Some(.Up { at })
         .Cancel => .Some(.Cancel)
         .Wheel { dx, dy, .. } => .Some(if f.wheel == .Zoom || cmd { .Wheel { at, dy } } else { .Scroll { dx, dy } })
-        .Key { key, repeat } => command(f, key, ev.mods, repeat, area)
+        .Key { key, repeat } => if direction(f.keys, ui.keys(key, ev.mods)) is .Some((x, y)) {
+            if f.focusable && !f.busy() { .Some(.Go { x, y, from: .None, area, canvas }) } else { .None }
+        } else { command(f, key, ev.mods, repeat, area) }
         // Keys that write something arrive as text.
         .Text { text } => {
             if text.is_empty() { return .None }

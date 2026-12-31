@@ -1,0 +1,225 @@
+/// Nodes and edges for the keyboard and for screen readers.
+namespace clotho
+
+/// How far a node that gets the focus stays from the border of the canvas, in view points.
+priv const FOCUS_MARGIN: f32 = 20.0
+/// Half the size of the place on an edge that can have the focus, in view points. `ui` draws the ring inside of it.
+priv const EDGE_STOP: f32 = 12.0
+
+/// All texts of the library. Replace them to translate it. `{id}`, `{from}`, `{to}`, `{x}` and `{y}` stand
+/// for what the canvas puts there.
+pub struct Words {
+    pub canvas: str
+    pub minimap: str
+    pub zoom_in: str
+    pub zoom_out: str
+    pub fit: str
+    pub lock: str
+    pub unlock: str
+    /// A node that [[Flow.name_nodes]] has not named.
+    pub node: str
+    pub edge: str
+    /// These are for [[Flow.take_announcement]].
+    pub moved: str
+    pub deleted: str
+    pub undone: str
+    pub redone: str
+}
+
+pub fn Words.english() -> Words {
+    Words {
+        canvas: "Node canvas", minimap: "Overview", zoom_in: "Zoom in", zoom_out: "Zoom out", fit: "Fit", lock: "Lock", unlock: "Unlock"
+        node: "Node {id}", edge: "Edge from {from} to {to}"
+        moved: "Moved to {x}, {y}", deleted: "Deleted", undone: "Undone", redone: "Redone"
+    }
+}
+
+/// Tells screen readers what the nodes are called. The canvas remembers it, so call this again after a change
+/// that adds nodes or gives them another name. A node without a name has its number.
+@inline
+pub fn Flow.name_nodes<N, E>(mut f: Flow<N, E>, name: |clotho_core.Node<N>| -> str) {
+    let names = Map.new<clotho_core.NodeId, str>()
+    for n in f.editor.nodes() { names.insert(n.id, name(n)) }
+    f.names = move names
+}
+
+priv fn node_name<N, E>(f: Flow<N, E>, id: clotho_core.NodeId) -> str {
+    let name = f.names.get(id) ?? ""
+    if !name.is_empty() { return name.clone() }
+    f.words.node.replace("{id}", "${id.to_u64()}")
+}
+
+priv fn edge_name<N, E>(f: Flow<N, E>, e: clotho_core.Edge<E>) -> str {
+    let (from, to) = (node_name(f, e.from.node), node_name(f, e.to.node))
+    // Piece by piece, because a name may contain `{to}`.
+    let parts = f.words.edge.split("{from}")
+    let out = ""
+    for i in 0..parts.len() {
+        if i > 0 { out.push(from) }
+        out.push(parts[i].replace("{to}", to))
+    }
+    out
+}
+
+/// What the last key changed, in words, once. Hand it to the screen reader after every [[Flow.update]]:
+/// in the browser with `announce` of Blood's adapter, in a window of your own with `Window.a11y_announce`.
+/// Changes with the pointer have none, because whoever makes them sees them.
+pub fn Flow.take_announcement<N, E>(mut f: Flow<N, E>) -> Option<str> { std.mem.replace(mut f.said, .None) }
+
+priv fn moved_text<N, E>(f: Flow<N, E>) -> Option<str> {
+    let ids = f.editor.outermost(movable(f))
+    if ids.is_empty() { return .None }
+    let .Some(n) = f.editor.node(ids[0]) else { return .None }
+    .Some(f.words.moved.replace("{x}", whole(n.at.x)).replace("{y}", whole(n.at.y)))
+}
+
+priv fn whole(x: f32) -> str { "${std.f32.round(x).to_i64()}" }
+
+/// Whether the keyboard was at this node or edge last.
+priv fn has_focus<N, E>(f: Flow<N, E>, on: On) -> bool { f.focus == .Some(on) }
+
+/// Whether the focus went to something that is gone.
+priv fn lost_focus<N, E>(f: Flow<N, E>) -> bool {
+    match f.focus {
+        .Some(.Node { id }) => !f.editor.is_shown(id) || f.editor.node(id) is .None
+        .Some(.Edge { id }) => f.editor.edge(id) is .None
+        _ => false
+    }
+}
+
+/// The keyboard arrived at a node or an edge.
+priv fn focused<N, E>(mut f: Flow<N, E>, on: On, area: clotho_core.Size, canvas: ui.Id) -> Change {
+    if f.busy() { return .Nothing }
+    f.focus = .Some(on)
+    f.home = canvas
+    f.area = area
+    if on is .Node { id } { f.near = .Some(id) }
+    .Nothing
+}
+
+/// Someone took the pointer.
+priv fn leave<N, E>(mut f: Flow<N, E>) {
+    f.focus = .None
+    f.near = .None
+}
+
+/// Moves the view just as far as needed to show a node. Nothing helps one that is larger than the canvas.
+priv fn reveal<N, E>(mut f: Flow<N, E>, id: clotho_core.NodeId, area: clotho_core.Size) -> Change {
+    let .Some(n) = f.editor.node(id) else { return .Nothing }
+    let r = f.node_rect(n)
+    let (x, y) = (into(r.x, r.w, area.w), into(r.y, r.h, area.h))
+    if x == 0.0 && y == 0.0 { return .Nothing }
+    f.editor.viewport = f.editor.viewport.panned(x, y)
+    .View
+}
+
+/// How far something of length `len` at `at` has to move to lie within `room`. If it is longer, its start counts.
+priv fn into(at: f32, len: f32, room: f32) -> f32 {
+    if at >= 0.0 && at + len <= room { return 0.0 }
+    let margin = std.f32.max(0.0, std.f32.min(FOCUS_MARGIN, (room - len) * 0.5))
+    if at < 0.0 || len > room { margin - at } else { room - margin - at - len }
+}
+
+/// The nearest node in the direction `x`, `y`, seen from `start` or else from the middle of the view. What
+/// lies sideways counts as twice as far.
+priv fn next_node<N, E>(f: Flow<N, E>, start: Option<clotho_core.NodeId>, x: f32, y: f32, area: clotho_core.Size) -> Option<clotho_core.NodeId> {
+    let here = f.editor.viewport.to_world(middle(area))
+    if start is .Some(id) { if f.editor.node(id) is .Some(n) { here = center_of(n.rect()) } }
+    let best: Option<clotho_core.NodeId> = .None
+    let least = std.f32.INFINITY
+    for n in f.editor.nodes() {
+        if start == .Some(n.id) || !is_visible(f, n) { continue }
+        let c = center_of(n.rect())
+        let (dx, dy) = (c.x - here.x, c.y - here.y)
+        let along = dx * x + dy * y
+        if along <= 0.0 { continue }
+        let far = along + 2.0 * std.f32.abs(dx * y - dy * x)
+        if far < least { best = .Some(n.id); least = far }
+    }
+    best
+}
+
+priv fn center_of(r: clotho_core.Rect) -> clotho_core.Point { .{ x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 } }
+
+/// The box that has the focus for a node, see [[stop]].
+priv fn stop_id<N, E>(f: Flow<N, E>, id: clotho_core.NodeId, canvas: ui.Id) -> ui.Id { canvas.child("stop").index(id.to_u64()).child("box") }
+
+/// An invisible box at `r` that can have the focus, has a name, and takes presses for the canvas.
+@inline
+priv fn stop<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, key: str, ix: u64, area: clotho_core.Size, r: clotho_core.Rect, on: On, selected: bool, name: str, through: Through, wrap: |Msg| -> M) {
+    let slot = v.open_row_at(key, ix, hung(r.x + r.w, r.y + r.h))
+    defer v.end(move slot)
+    v.rect("box", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) })
+    listen(f, mut v, area, r, on, through, wrap)
+    // For a screen reader. The keys and the pointer do not get here.
+    pressable(mut v, on, wrap)
+    v.describe_label(name)
+    v.describe(ui.SELECTABLE | (if selected { ui.SELECTED } else { 0u8 }), "")
+}
+
+@inline
+priv fn pressable<M: std.Storable>(mut v: ui.View<M>, on: On, wrap: |Msg| -> M) { v.on_click(wrap(Msg.Choose { on, add: false })) }
+
+@inline
+priv fn listen<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, r: clotho_core.Rect, on: On, through: Through, wrap: |Msg| -> M) {
+    // The canvas does not know where labels are. It gets the same movement after this.
+    let hovers = f.hovering && !f.busy() && through.whole
+    let mask = wanted(f).with(.Focus)
+    v.on_input_masked(if hovers { mask.with(.Move).with(.Leave) } else { mask }) { move ev =>
+        let m: Option<Msg> = if hovers && (ev.kind is .Move | .Leave) { over_label(f, through.label, ev.kind is .Move) }
+            else if stop_key(f, ev, on, area, through.canvas) is .Some(m) { .Some(m) }
+            else { read_at(f, move ev, r, area, through) }
+        match m { .Some(m) => .Send(wrap(m)), .None => .Pass }
+    }
+}
+
+/// As [[read]], for a box at `r`.
+priv fn read_at<N, E>(f: Flow<N, E>, move ev: ui.InputEvent, r: clotho_core.Rect, area: clotho_core.Size, by: Through) -> Option<Msg> {
+    let origin = clotho_core.Point { x: ev.rect.x - r.x, y: ev.rect.y - r.y }
+    if is_held(f, by) { if f.through is .Some(t) { origin = t.origin } }
+    read(f, ui.InputEvent { x: ev.rect.x + ev.x - origin.x, y: ev.rect.y + ev.y - origin.y, ..ev }, area, .Some(Through { origin, ..by }), by.canvas)
+}
+
+/// What only a node or an edge with the focus understands.
+priv fn stop_key<N, E>(f: Flow<N, E>, ev: ui.InputEvent, on: On, area: clotho_core.Size, canvas: ui.Id) -> Option<Msg> {
+    match ev.kind {
+        .Focus => .Some(.Focused { on, area, canvas })
+        .Key { key: .Enter | .Space, repeat } => if repeat || f.busy() { .None } else { .Some(.Choose { on, add: ev.mods.cmd || ev.mods.shift }) }
+        .Key { key: .Escape, .. } => if f.busy() || (f.editor.selected_nodes().is_empty() && f.editor.selected_edges().is_empty()) { .None } else { .Some(.Deselect) }
+        .Key { key, .. } => if direction(f.keys, ui.keys(key, ev.mods)) is .Some((x, y)) {
+            .Some(.Go { x, y, from: if on is .Node { id } { .Some(id) } else { f.near }, area, canvas })
+        } else { .None }
+        _ => .None
+    }
+}
+
+priv fn direction(keys: Keys, k: ui.KeyChord) -> Option<(f32, f32)> {
+    if keys.go_left.contains(k) { return .Some((-1.0, 0.0)) }
+    if keys.go_right.contains(k) { return .Some((1.0, 0.0)) }
+    if keys.go_up.contains(k) { return .Some((0.0, -1.0)) }
+    if keys.go_down.contains(k) { return .Some((0.0, 1.0)) }
+    .None
+}
+
+/// The edge, if a click at `at` is within its reach. The place that has the focus is larger than that.
+priv fn edge_there<N, E>(f: Flow<N, E>, id: clotho_core.EdgeId, at: clotho_core.Point) -> Option<clotho_core.EdgeId> {
+    let .Some(e) = f.editor.edge(id) else { return .None }
+    let .Some(p) = route(f, e, EdgeLook {}) else { return .None }
+    if path_distance(p, at, EDGE_REACH) is .Some(_) { .Some(id) } else { .None }
+}
+
+/// The edges of a node, for the node that has the focus.
+@inline
+priv fn edge_stops<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: clotho_core.Size, id: clotho_core.NodeId, wrap: |Msg| -> M) {
+    for e in f.editor.edges() {
+        if e.from.node != id && e.to.node != id { continue }
+        let on: On = .Edge { id: e.id }
+        // Only the canvas knows the look of an edge. In most shapes, its middle is close to this one.
+        let .Some(p) = route(f, e, EdgeLook {}) else { continue }
+        let m = along(measured(move p), 0.5)
+        let inside = m.x > 0.0 && m.y > 0.0 && m.x < area.w && m.y < area.h
+        if !inside && !has_focus(f, on) { continue }
+        let r = clotho_core.Rect { x: m.x - EDGE_STOP, y: m.y - EDGE_STOP, w: EDGE_STOP * 2.0, h: EDGE_STOP * 2.0 }
+        stop(f, mut v, "edge-stop", e.id.to_u64(), area, r, on, f.editor.is_edge_selected(e.id), edge_name(f, e), Through { node: .None, label: .Some(e.id), canvas: v.scope_id(), whole: false }, wrap)
+    }
+}

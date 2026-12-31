@@ -7,6 +7,8 @@ pub struct State {
     pub flow: clotho.Flow<Kind, Plain>
     /// Recalculated whenever the graph changes.
     pub results: Map<clotho_core.NodeId, i64>
+    /// What a screen reader has to say, for the page in the browser.
+    pub said: str = ""
     pub dark: bool
     /// Where the next new node goes, so that new ones do not hide each other.
     added: u32
@@ -78,7 +80,7 @@ pub fn State.new() -> State fails { clotho_core.BadNode, clotho_core.Rejected } 
     e.set_undo_limit(0)
     e.set_undo_limit(200)
     s.flow.editor = move e
-    s.results = numbers(s.flow.editor)
+    refresh(mut s)
     s
 }
 
@@ -94,7 +96,7 @@ pub fn State.large() -> State fails { clotho_core.BadNode, clotho_core.Rejected 
     for i in 0..120u64 { let _ = e.connect(.{ node: ids[i * 3], handle: OUT + NUMBER }, .{ node: ids[i * 3 + 101], handle: SECOND_NUMBER }, Plain {})? }
     e.viewport = e.viewport.zoomed(.{ x: 0.0, y: 0.0 }, 0.2).panned(20.0, 40.0)
     s.flow.editor = move e
-    s.results = numbers(s.flow.editor)
+    refresh(mut s)
     s
 }
 
@@ -316,9 +318,10 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let had_menu = s.menu is .Some(_)
     match move m {
         .Flow(m) => {
-            if !(m is .Rest { .. } | .Tick { .. }) { s.menu = .None }
+            if !(m is .Rest { .. } | .Tick { .. } | .Reveal) { s.menu = .None }
             let change = s.flow.update(m, mut cmds, { m => Msg.Flow(m) }) { _from, x, _to, y => if may_link(x, y) { .Some(Plain {}) } else { .None } }
             changed = change == .Graph
+            if s.flow.take_announcement() is .Some(text) { s.said = move text }
             if s.flow.take_event() is .Some(event) { changed = react(mut s, event) || changed }
         }
         .Add { k } => add(mut s, move k)
@@ -357,10 +360,16 @@ pub fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Save => { s.wanted = .Some(.Save) }
         .Open => { s.wanted = .Some(.Open) }
     }
-    if changed { s.results = numbers(s.flow.editor) }
+    if changed { refresh(mut s) }
     // The button that had the keyboard is gone.
     if had_menu && s.menu is .None { cmds.focus(ui.key("root").child("flow")) }
     cmds
+}
+
+/// What follows from the graph: the results, and what a screen reader calls the nodes.
+priv fn refresh(mut s: State) {
+    s.results = numbers(s.flow.editor)
+    s.flow.name_nodes({ n => spoken(n) })
 }
 
 priv fn add(mut s: State, move k: Kind) {

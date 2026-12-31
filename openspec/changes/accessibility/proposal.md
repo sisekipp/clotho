@@ -30,7 +30,7 @@ Not part of this change:
 
 ## Impact
 
-- **Canvas:** new are `nodes_with`, `Flow.focusable`, `Flow.words`, `Flow.take_announcement` and four entries in `Keys`. `nodes` keeps its form and names nodes by their number.
+- **Canvas:** new are `Flow.name_nodes`, `Flow.focusable`, `Flow.words`, `Flow.take_announcement` and four entries in `Keys`. Without `name_nodes`, nodes are called by their number.
 - **Behavior:** in a program that changes nothing, Tab stops at every visible node. `s.flow.focusable = false` switches this off.
 - **Core:** unchanged.
 - **Example:** `examples/flow` names its nodes and speaks announcements in the browser.

@@ -40,6 +40,8 @@ struct App {
     parts: bool
     /// Shows a toolbar with two buttons, 100 by 24, at this node.
     tools: Option<(clotho_core.NodeId, clotho_core.Side)>
+    /// Calls the nodes "Box 1" and so on.
+    boxes: bool
 }
 
 enum AppMsg {
@@ -116,11 +118,12 @@ fn Rig.new() -> Rig {
     let theme = ui.Theme.dark()
     let w = ui.Scene.open<AppMsg>(4096, 1200.0, 600.0)
     w.prefer(.Instant)
-    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], cut: [], way: [], side: 0, changes: [], events: [], asked: 0, closed: .None, parts: false, tools: .None }
+    let s = App { a: Flow.new<Body, u32>(theme), b: Flow.new<Body, u32>(theme), pressed: [], cut: [], way: [], side: 0, changes: [], events: [], asked: 0, closed: .None, parts: false, tools: .None, boxes: false }
     Rig { s: move s, w: move w, sh: ui.Window.headless(.Dark) }
 }
 
 fn Rig.frame(mut r: Rig) {
+    if r.s.boxes { r.s.a.name_nodes({ n => called(n) }) }
     r.w.invalidate()
     let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
 }
@@ -998,15 +1001,15 @@ fn Rig.press(mut r: Rig, name: str) -> bool {
 test "the buttons zoom around the middle, up to the limit" {
     let r = Rig.with_parts()
     let _ = r.add(0.0, 0.0, .Plain)?
-    assert r.press("Zoom in")
+    assert r.press("in")
     assert close(r.s.a.editor.viewport.zoom(), ZOOM_STEP) && near(center(r), 250.0, 300.0)
-    assert r.press("Zoom out")
+    assert r.press("out")
     assert close(r.s.a.editor.viewport.zoom(), 1.0) && near(center(r), 250.0, 300.0)
-    for _i in 0..20u32 { assert r.press("Zoom in") }
+    for _i in 0..20u32 { assert r.press("in") }
     let most = r.s.a.editor.viewport
     assert most.zoom() == 4.0
     let n = r.s.changes.len()
-    assert r.press("Zoom in")
+    assert r.press("in")
     assert r.s.a.editor.viewport == most && r.s.changes.len() == n
 }
 
@@ -1016,13 +1019,13 @@ test "Fit shows everything, Lock stops editing and offers Unlock" {
     let _ = r.add(900.0, 700.0, .Plain)?
     look_at(mut r, -9000.0, 0.0, 1.0)
     assert r.s.a.editor.visible_nodes(AREA).is_empty()
-    assert r.press("Fit")
+    assert r.press("fit")
     assert r.s.a.editor.visible_nodes(AREA).len() == 2
     look_at(mut r, 0.0, 0.0, 1.0)
-    assert r.press("Lock") && knob_rect(r, "Lock") is .None
+    assert r.names().contains("Lock") && r.press("lock") && r.names().contains("Unlock")
     r.drag(50.0, 10.0, 90.0, 10.0, 0)
     assert r.at(a) == (0.0, 0.0)
-    assert r.press("Unlock") && knob_rect(r, "Lock") is .Some(_)
+    assert r.press("lock") && r.names().contains("Lock")
     look_at(mut r, 0.0, 0.0, 1.0)
     r.drag(50.0, 10.0, 90.0, 10.0, 0)
     assert r.at(a) == (40.0, 0.0)

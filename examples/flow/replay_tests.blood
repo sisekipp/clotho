@@ -2,7 +2,7 @@ namespace flow_example
 
 /// web/replay.mjs plays the same inputs into the WebAssembly build and expects the same digest.
 /// Update both when the example or the gestures change.
-pub const REPLAY_DIGEST: u64 = 10704261463793667045
+pub const REPLAY_DIGEST: u64 = 7728535543882684935
 
 /// Where the two buttons are.
 priv const SAVE_Y: f32 = 436.0
@@ -10,6 +10,8 @@ priv const OPEN_Y: f32 = 472.0
 priv const RIGHT: u32 = 1u32 << ui.engine.BUTTON_SHIFT
 priv const REPEAT: u32 = 16
 priv const DOWN: f32 = 63233.0
+priv const TAB: f32 = 9.0
+priv const ENTER: f32 = 13.0
 
 priv struct Rig { s: State, w: ui.Scene<Msg>, sh: ui.Window }
 
@@ -164,6 +166,17 @@ test "the replay ends in the state the browser build must reach" {
     r.drag(0, 925.0, 679.0, 1068.0, 300.0)
     assert r.s.flow.editor.nodes()[9].parent == .Some(group) && r.s.flow.editor.nodes()[4].parent is .None
     assert r.s.flow.editor.inside(group).len() == 5
+    // Without the pointer: Tab to the group, select it, move it, go to the next node below, and add it.
+    r.key(0, TAB)
+    r.after(20, ui.engine.EV_TICK, 0, 0.0, 0.0)
+    r.key(0, ENTER)
+    assert r.s.flow.editor.selected_nodes() == [group]
+    r.key(0, DOWN)
+    assert r.s.said.starts_with("Moved to ")
+    r.key(1, DOWN)
+    r.key(2, ENTER)
+    assert r.s.flow.editor.selected_nodes().len() == 2
+    r.key(2, DOWN)
     assert r.s.digest() == REPLAY_DIGEST
 }
 

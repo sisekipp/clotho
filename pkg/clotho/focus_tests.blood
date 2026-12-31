@@ -1,0 +1,246 @@
+/// Reaching everything without a pointer. Names are read from what `ui` hands to the screen reader.
+namespace clotho
+
+const TAB: i32 = 9
+const ENTER: i32 = 13
+const SPACE: i32 = 32
+const KEY_RIGHT: i32 = 63235
+const KEY_LEFT: i32 = 63234
+const KEY_DOWN: i32 = 63233
+
+/// Everything that a screen reader finds: its name, and whether it is selected. Boxes that only hold others have none.
+priv fn told(r: Rig) -> Vec<(str, bool)> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = r.w.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    [(std.text.from_utf8_lossy(bytes[n.label_at.to_u64()..(n.label_at + n.label_len).to_u64()]), (n.flags & ui.SELECTED) != 0) for n in nodes if n.label_len > 0 || n.role == ui.engine.Role.Button.raw()]
+}
+
+fn Rig.names(r: Rig) -> Vec<str> { [name.clone() for (name, _on) in told(r)] }
+
+priv fn told_selected(r: Rig) -> Vec<str> { [name.clone() for (name, on) in told(r) if on] }
+
+/// The name of what has the focus.
+fn Rig.focus(r: Rig) -> str { r.w.a11y.speak(r.w.focused()).split(",")[0].clone() }
+
+fn Rig.tab(mut r: Rig) -> str { r.key(TAB, 0); r.focus() }
+fn Rig.back(mut r: Rig) -> str { r.key(TAB, SHIFT); r.focus() }
+
+/// Presses Tab until this has the focus.
+fn Rig.tab_to(mut r: Rig, name: str) -> bool {
+    for _i in 0..60u32 { if r.tab() == name { return true } }
+    false
+}
+
+priv fn called(n: clotho_core.Node<Body>) -> str { "Box ${n.id.to_u64()}" }
+
+/// The canvas, with nodes called "Box 1" and so on.
+fn Rig.named() -> Rig {
+    let r = Rig.new()
+    r.s.boxes = true
+    r
+}
+
+/// Two nodes with an edge between them, and a third below.
+priv fn trio(mut r: Rig) -> (clotho_core.NodeId, clotho_core.NodeId, clotho_core.NodeId, clotho_core.EdgeId) fails { clotho_core.BadNode, clotho_core.Rejected } {
+    let a = r.add(50.0, 50.0, .Plain)?
+    let b = r.add(300.0, 50.0, .Plain)?
+    let c = r.add(50.0, 300.0, .Plain)?
+    let e = r.link(a, b)?
+    (a, b, c, e)
+}
+
+test "Tab goes through nodes and what is in them" {
+    let r = Rig.new()
+    let _ = r.add(50.0, 50.0, .Field { text: "x" })?
+    let _ = r.add(300.0, 50.0, .Plain)?
+    assert r.tab_to("Node canvas")
+    assert r.tab() == "Node 1"
+    assert r.tab() == "Name"
+    assert r.tab() == "Node 2"
+    assert r.back() == "Name" && r.back() == "Node 1"
+    assert selection(r) == (0, 0)
+}
+
+test "without focusable, Tab reaches only the canvas and what is in nodes" {
+    let r = Rig.new()
+    r.s.a.focusable = false
+    let _ = r.add(50.0, 50.0, .Field { text: "x" })?
+    let _ = r.add(300.0, 50.0, .Plain)?
+    assert r.tab_to("Node canvas")
+    assert r.tab() == "Name" && r.tab() == "Node canvas"
+}
+
+test "Tab goes through the edges of the node with the focus" {
+    let r = Rig.named()
+    let (a, b, c, e) = trio(mut r)?
+    let _ = r.link(c, b)?
+    assert r.tab_to("Box 1")
+    assert r.tab() == "Edge from Box 1 to Box 2"
+    assert r.tab() == "Box 2"
+    assert r.tab() == "Edge from Box 1 to Box 2" && r.tab() == "Edge from Box 3 to Box 2" && r.tab() == "Box 3"
+    let _ = (a, e)
+}
+
+test "a label has the name of its edge" {
+    let r = Rig.named()
+    let (_a, _b, e) = pair(mut r, 150.0, LABELED)?
+    assert r.tab_to("Edge from Box 1 to Box 2")
+    r.key(ENTER, 0)
+    assert r.s.a.editor.is_edge_selected(e) && r.s.cut.is_empty()
+}
+
+test "Enter and Space select, with Shift or Cmd they add, Escape clears" {
+    let r = Rig.named()
+    let (a, b, c, _e) = trio(mut r)?
+    assert r.tab_to("Box 1")
+    r.key(ENTER, 0)
+    assert r.s.a.editor.selected_nodes() == [a] && told_selected(r) == ["Box 1"]
+    r.key(KEY_RIGHT, 0)
+    assert r.at(a) == (55.0, 50.0) && r.focus() == "Box 1"
+    assert r.tab_to("Box 3")
+    r.key(ENTER, SHIFT)
+    assert r.s.a.editor.selected_nodes() == [a, c]
+    r.key(SPACE, CMD)
+    assert r.s.a.editor.selected_nodes() == [a]
+    r.key(SPACE, 0)
+    assert r.s.a.editor.selected_nodes() == [c]
+    r.key(ESCAPE, 0)
+    assert selection(r) == (0, 0) && r.focus() == "Box 3"
+    let _ = b
+}
+
+test "an edge can be deleted with keys and comes back" {
+    let r = Rig.named()
+    let (_a, _b, _c, e) = trio(mut r)?
+    assert r.tab_to("Edge from Box 1 to Box 2")
+    r.key(SPACE, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+    r.key(BACKSPACE, 0)
+    assert r.s.a.editor.edges().is_empty() && r.focus() == "Node canvas"
+    r.key(KEY_Z, CMD)
+    assert r.s.a.editor.edges().len() == 1
+}
+
+test "with view only, nodes can be reached and selected, and nothing changes" {
+    let r = Rig.named()
+    let (a, _b, _c, _e) = trio(mut r)?
+    r.s.a.view_only = true
+    assert r.tab_to("Box 1")
+    r.key(ENTER, 0)
+    assert r.s.a.editor.selected_nodes() == [a]
+    r.key(KEY_RIGHT, 0)
+    r.key(BACKSPACE, 0)
+    assert r.at(a) == (50.0, 50.0) && r.s.a.editor.nodes().len() == 3
+}
+
+test "Cmd and an arrow go to the next node, also out of view" {
+    let r = Rig.named()
+    let (a, b, c, _e) = trio(mut r)?
+    let far = r.add(1500.0, 80.0, .Plain)?
+    assert r.tab_to("Box 1")
+    r.key(KEY_RIGHT, CMD)
+    assert r.focus() == "Box 2"
+    let zoom = r.s.a.editor.viewport.zoom()
+    r.key(KEY_RIGHT, CMD)
+    assert r.focus() == "Box 5" && r.s.a.editor.viewport.zoom() == zoom
+    let .Some(d) = r.drawn(far) else { assert false; return }
+    assert d.x >= 0.0 && d.x + d.w <= AREA.w
+    let view = r.s.a.editor.viewport
+    r.key(KEY_RIGHT, CMD)
+    assert r.focus() == "Box 5" && r.s.a.editor.viewport == view
+    r.key(KEY_LEFT, CMD)
+    assert r.focus() == "Box 2"
+    assert selection(r) == (0, 0) && r.at(a) == (50.0, 50.0) && r.at(b) == (300.0, 50.0)
+    let _ = c
+}
+
+test "from the canvas, the way begins in the middle of the view" {
+    let r = Rig.named()
+    let _ = trio(mut r)?
+    assert r.tab_to("Node canvas")
+    r.key(KEY_RIGHT, CMD)
+    assert r.focus() == "Box 2"
+}
+
+test "a node that Tab reaches comes into view, a clicked one does not" {
+    let r = Rig.named()
+    let a = r.add(450.0, 50.0, .Plain)?
+    let view = r.s.a.editor.viewport
+    r.click(470.0, 100.0, 0)
+    assert r.s.a.editor.selected_nodes() == [a] && r.s.a.editor.viewport == view && r.focus() == "Node canvas"
+    assert r.tab_to("Box 1")
+    r.wait(16)
+    assert is_at(r.drawn(a), 380.0, 50.0, 100.0, 60.0)
+}
+
+test "the focus stays with a node that the wheel moves out of view" {
+    let r = Rig.named()
+    let (a, _b, _c, _e) = trio(mut r)?
+    assert r.tab_to("Box 1")
+    r.s.a.wheel = .Pan
+    r.wheel(250.0, 300.0, 900.0)
+    assert r.s.a.editor.viewport.rect_to_view(clotho_core.Rect { x: 50.0, y: 50.0, w: 100.0, h: 60.0 }).y < -100.0
+    r.key(ENTER, 0)
+    assert r.s.a.editor.selected_nodes() == [a]
+}
+
+test "a press on a focused edge or beside it does what it did before" {
+    let r = Rig.named()
+    let (_a, _b, _c, e) = trio(mut r)?
+    assert r.tab_to("Edge from Box 1 to Box 2")
+    r.click(225.0, 80.0, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+    assert r.focus() == "Node canvas"
+    assert r.tab_to("Edge from Box 1 to Box 2")
+    r.click(225.0, 90.0, 0)
+    assert selection(r) == (0, 0)
+}
+
+test "nodes have numbers without names, and texts can be replaced" {
+    let r = Rig.with_parts()
+    let (_a, _b, _c, _e) = trio(mut r)?
+    let found = r.names()
+    for x in ["Node canvas", "Node 1", "Overview", "Zoom in", "Zoom out", "Fit", "Lock"] { assert found.contains(x) }
+    r.s.a.words = Words { canvas: "Leinwand", minimap: "Karte", node: "Knoten {id}", edge: "Kante nach {to} von {from}", moved: "Jetzt bei {x}, {y}", ..Words.english() }
+    assert r.tab_to("Knoten 1")
+    let found = r.names()
+    for x in ["Leinwand", "Karte", "Kante nach Knoten 2 von Knoten 1"] { assert found.contains(x) }
+    for x in found { assert x != "" }
+    r.key(ENTER, 0)
+    r.key(KEY_DOWN, 0)
+    assert (r.s.a.take_announcement() ?? "") == "Jetzt bei 50, 55"
+}
+
+test "changes with keys are announced once, those with the pointer are not" {
+    let r = Rig.named()
+    let (_a, _b, _c, _e) = trio(mut r)?
+    assert r.tab_to("Box 1")
+    assert r.s.a.take_announcement() is .None
+    r.key(ENTER, 0)
+    assert r.s.a.take_announcement() is .None
+    r.key(KEY_RIGHT, 0)
+    r.key(KEY_RIGHT, 0)
+    assert (r.s.a.take_announcement() ?? "") == "Moved to 60, 50" && r.s.a.take_announcement() is .None
+    r.key(BACKSPACE, 0)
+    assert (r.s.a.take_announcement() ?? "") == "Deleted" && r.focus() == "Node canvas"
+    r.key(KEY_Z, CMD)
+    assert (r.s.a.take_announcement() ?? "") == "Undone"
+    r.drag(350.0, 60.0, 380.0, 60.0, 0)
+    assert r.s.a.take_announcement() is .None
+}
+
+test "a group can have the focus, below its edges and nodes" {
+    let r = Rig.named()
+    let (a, b, _c, e) = trio(mut r)?
+    let g = r.s.a.editor.add_group([a, b], 20.0, clotho_core.Group { title: 28.0 }, Body.Button)?
+    r.frame()
+    assert r.tab_to("Box ${g.to_u64()}")
+    r.key(ENTER, 0)
+    assert r.s.a.editor.selected_nodes() == [g]
+    r.click(225.0, 80.0, 0)
+    assert r.s.a.editor.is_edge_selected(e)
+    r.click(100.0, 100.0, 0)
+    assert r.s.a.editor.selected_nodes() == [a]
+}
