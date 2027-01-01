@@ -28,8 +28,8 @@
 ## 5. Completion
 
 - [ ] 5.1 Measure frame times on the Mac for what was added since the last measurement, and look at the picture drawn with WebGPU by Blood 0.0.28; done when the values are in `docs/canvas.md`
-- [ ] 5.2 Pull request for the version; done when it is merged
-- [ ] 5.3 Tag `v0.1.0`; done when the commands of the guide work with it in an empty project
+- [x] 5.2 Pull request for the version; done when it is merged
+- [x] 5.3 Tag `v0.1.0`; done when the commands of the guide work with it in an empty project
 
 ## Workflow follow-up
 
