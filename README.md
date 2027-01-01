@@ -131,7 +131,7 @@ two fingers zoom and pan.
 | Safari | Works, picture not seen yet | The same tests in Safari 27 on macOS 26, without fingers and files. The machine cannot show pages, so nobody has seen the picture yet. WebKit, which Safari is made of, passes with pictures |
 | macOS | Works | All tests, and the example in a window |
 | Linux | Works | All tests, and a [node dragged](tests/window.sh) in the example under X11. No screen reader, [`ui` has none there](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/README.md). Wayland was not tried |
-| Windows | Works, experimental | The tests of the packages, and a [node dragged](tests/window.ps1) in the first example. The larger example does not build, because Blood refuses its own package for file dialogs |
+| Windows | Works, experimental | The tests of the packages, and a [node dragged](tests/window.ps1) in the first example. The larger example builds, but nobody has used it there yet |
 
 The browser version draws with WebGPU, and where that is missing with Canvas 2D, which is slower. In Safari, Tab goes only through text
 fields until [its settings](https://support.apple.com/guide/safari/ibrw1075/mac) say otherwise, and Option+Tab reaches everything.

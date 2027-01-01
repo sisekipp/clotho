@@ -13,6 +13,8 @@ Add `ui` first, with both permissions. It opens windows with native code, and on
 blood pkg add ui --allow-ffi --allow-callback blood_ui_live_relayout_cb
 ```
 
+Then add Clotho with `--allow-ffi` too, as in the [installation](installation.md): it uses `ui`, and Blood asks for every package that does.
+
 ## The web page stays empty
 
 - Open it through a server, such as `npx serve web`. From a file, browsers load no WebAssembly.
