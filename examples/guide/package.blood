@@ -1,4 +1,4 @@
-/// The editor at the end of docs/guide.md: a plan of tasks.
+/// The editor at the end of docs/guide/first-editor.md: a plan of tasks.
 Package {
     name: "guide_example"
     entry: "guide_example.main"

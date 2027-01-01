@@ -1,0 +1,44 @@
+namespace site_live
+
+const AREA: clotho_core.Size = .{ w: 860.0, h: 790.0 }
+
+test "the thread follows the graph" {
+    let s = State.new()?
+    let .Some(before) = page_thread(s.flow.editor) else { assert false; return }
+    for n in s.flow.editor.nodes().to_vec() {
+        if n.data is .Amount { knob: .Strands, .. } { set(mut s, n.id, .Amount { knob: .Strands, value: 1.0 }) }
+    }
+    let .Some(after) = page_thread(s.flow.editor) else { assert false; return }
+    assert after.strands > before.strands
+    // Without the edge to the page there is no thread, and undo brings it back.
+    for e in s.flow.editor.edges().to_vec() { if e.to.handle == THREAD { s.flow.editor.remove_edge(e.id)? } }
+    assert page_thread(s.flow.editor) is .None
+    assert s.flow.editor.undo()
+    assert page_thread(s.flow.editor) is .Some(_)
+}
+
+test "graphs keep their changes" {
+    let s = State.new()?
+    let first = s.flow.editor.nodes()[0].id
+    s.flow.editor.remove_node(first)?
+    let left = s.flow.editor.nodes().len()
+    s.show(3, AREA)
+    assert s.flow.editor.nodes().len() != 0
+    s.show(WEAVE, AREA)
+    assert s.flow.editor.nodes().len() == left
+}
+
+test "the flight of 500 nodes is one step to undo" {
+    let s = State.new()?
+    s.show(MANY, AREA)
+    assert s.flow.editor.nodes().len() == 500
+    let start = s.flow.editor.nodes()[7].at
+    s.fly(false)
+    s.step(0.5, AREA)
+    s.step(1.0, AREA)
+    assert s.flight is .None
+    assert s.flow.editor.nodes()[7].at == face()[7]
+    assert s.flow.editor.undo()
+    assert s.flow.editor.nodes()[7].at == start
+    assert !s.flow.editor.can_undo()
+}

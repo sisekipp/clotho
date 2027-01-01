@@ -1,0 +1,243 @@
+/// What the nodes of the website mean, and the four graphs that it begins with.
+namespace site_live
+
+@derive(Copy, Eq, Show)
+enum Knob { Strands, Swing, Smooth }
+
+@derive(Copy, Eq, Show)
+enum Line { Curve, Step, Straight, Dashed, Pulses, Beads }
+
+@derive(Eq, Show)
+enum Kind {
+    /// A slider from 0 to 1.
+    Amount { knob: Knob, value: f32 }
+    /// One of `INKS`.
+    Color { ink: u64 }
+    /// Puts the three together, and draws the result.
+    Weave
+    /// The thread that runs through the website.
+    Page
+    /// Sixteen switches.
+    Steps { on: u32 }
+    Name { text: str }
+    Chart
+    /// Only a name, for the graphs about edges and groups.
+    Plain { text: str }
+    Group { text: str }
+    /// One of 500.
+    Small
+}
+
+@derive(Copy, Eq, Show)
+struct Wire { line: Line = Line.Curve }
+
+const INKS: [u32; 5] = [0xdc1f3au32, 0xf0702bu32, 0xf6b842u32, 0x3fb8a5u32, 0xe8e6e3u32]
+const STEPS: u32 = 16
+
+// The handles. A source and a target fit if they carry the same: the last digit.
+const AMOUNT: u32 = 1
+const SECOND: u32 = 11
+const INK: u32 = 2
+const THREAD: u32 = 3
+const ROW: u32 = 4
+const TEXT: u32 = 5
+const ANY: u32 = 6
+const OUT: u32 = 100
+
+fn may_link(x: clotho_core.Handle, y: clotho_core.Handle) -> bool { x.id % 10 == y.id % 10 }
+
+fn handles(k: Kind) -> Vec<clotho_core.Handle> {
+    match k {
+        .Amount { .. } => [.{ id: OUT + AMOUNT, kind: .Source, side: .Right }]
+        .Color { .. } => [.{ id: OUT + INK, kind: .Source, side: .Right }]
+        .Weave => [
+            .{ id: AMOUNT, kind: .Target, side: .Left, along: 0.25 }, .{ id: SECOND, kind: .Target, side: .Left, along: 0.5 }
+            .{ id: INK, kind: .Target, side: .Left, along: 0.75 }, .{ id: OUT + THREAD, kind: .Source, side: .Right }
+        ]
+        .Page => [.{ id: THREAD, kind: .Target, side: .Left }]
+        .Steps { .. } => [.{ id: OUT + ROW, kind: .Source, side: .Right }]
+        .Name { .. } => [.{ id: OUT + TEXT, kind: .Source, side: .Right }]
+        .Chart => [
+            .{ id: ROW, kind: .Target, side: .Left, along: 0.25 }, .{ id: AMOUNT, kind: .Target, side: .Left, along: 0.5 }
+            .{ id: TEXT, kind: .Target, side: .Left, along: 0.75 }
+        ]
+        .Plain { .. } | .Small => [.{ id: ANY, kind: .Target, side: .Left }, .{ id: OUT + ANY, kind: .Source, side: .Right }]
+        .Group { .. } => []
+    }
+}
+
+fn size(k: Kind) -> clotho_core.Size {
+    match k {
+        .Amount { .. } => .{ w: 200.0, h: 84.0 }
+        .Color { .. } => .{ w: 200.0, h: 84.0 }
+        .Weave => .{ w: 230.0, h: 190.0 }
+        .Page => .{ w: 130.0, h: 72.0 }
+        .Steps { .. } => .{ w: 250.0, h: 104.0 }
+        .Name { .. } => .{ w: 220.0, h: 84.0 }
+        .Chart => .{ w: 320.0, h: 230.0 }
+        _ => .{ w: 130.0, h: 52.0 }
+    }
+}
+
+fn spoken(k: Kind) -> str {
+    match k {
+        .Amount { knob, value } => "${title(knob)} ${percent(value)}"
+        .Color { ink } => "Color ${ink + 1}"
+        .Weave => "Weave"
+        .Page => "This page"
+        .Steps { .. } => "Steps"
+        .Name { text } => "Name $text"
+        .Chart => "Chart"
+        .Plain { text } | .Group { text } => text.clone()
+        .Small => "One of 500"
+    }
+}
+
+fn title(k: Knob) -> str { match k { .Strands => "Strands", .Swing => "Swing", .Smooth => "Smooth" } }
+fn percent(v: f32) -> u32 { std.f32.round(v * 100.0).to_u32() }
+
+fn put(mut g: clotho_core.Editor<Kind, Wire>, x: f32, y: f32, move k: Kind) -> clotho_core.NodeId fails { clotho_core.BadNode } {
+    let hs = handles(k)
+    let s = size(k)
+    g.add_node(.{ x, y }, s, move hs, move k)?
+}
+
+fn link(mut g: clotho_core.Editor<Kind, Wire>, a: clotho_core.NodeId, b: clotho_core.NodeId, handle: u32, line: Line) fails { clotho_core.Rejected } {
+    let _ = g.connect(.{ node: a, handle: OUT + handle % 10 }, .{ node: b, handle }, Wire { line })?
+}
+
+/// Three values become the thread of the page.
+fn weave() -> clotho_core.Editor<Kind, Wire> fails { clotho_core.BadNode, clotho_core.Rejected } {
+    let g = clotho_core.Editor.new<Kind, Wire>()
+    let strands = put(mut g, 0.0, 0.0, .Amount { knob: .Strands, value: 0.5 })?
+    let swing = put(mut g, -50.0, 130.0, .Amount { knob: .Swing, value: 0.45 })?
+    let color = put(mut g, 10.0, 260.0, .Color { ink: 0 })?
+    let all = put(mut g, 300.0, 70.0, .Weave)?
+    let page = put(mut g, 600.0, 200.0, .Page)?
+    link(mut g, strands, all, AMOUNT, .Curve)?
+    link(mut g, swing, all, SECOND, .Curve)?
+    link(mut g, color, all, INK, .Curve)?
+    link(mut g, all, page, THREAD, .Pulses)?
+    g
+}
+
+/// Switches, a slider and a field that end in a chart.
+fn anything() -> clotho_core.Editor<Kind, Wire> fails { clotho_core.BadNode, clotho_core.Rejected } {
+    let g = clotho_core.Editor.new<Kind, Wire>()
+    let steps = put(mut g, 0.0, 0.0, .Steps { on: 0b0111_0010_0110_1100u32 })?
+    let smooth = put(mut g, 30.0, 144.0, .Amount { knob: .Smooth, value: 0.4 })?
+    let name = put(mut g, -10.0, 268.0, .Name { text: "Heartbeat" })?
+    let chart = put(mut g, 350.0, 60.0, .Chart)?
+    link(mut g, steps, chart, ROW, .Curve)?
+    link(mut g, smooth, chart, AMOUNT, .Curve)?
+    link(mut g, name, chart, TEXT, .Curve)?
+    g
+}
+
+/// An edge for every look.
+fn looks() -> clotho_core.Editor<Kind, Wire> fails { clotho_core.BadNode, clotho_core.Rejected } {
+    let g = clotho_core.Editor.new<Kind, Wire>()
+    let left = [put(mut g, 0.0, 60.0, .Plain { text: "spin" })?, put(mut g, -30.0, 230.0, .Plain { text: "measure" })?, put(mut g, 20.0, 400.0, .Plain { text: "cut" })?]
+    let right = [put(mut g, 440.0, 0.0, .Plain { text: "thread" })?, put(mut g, 480.0, 140.0, .Plain { text: "length" })?, put(mut g, 440.0, 290.0, .Plain { text: "end" })?, put(mut g, 470.0, 440.0, .Plain { text: "knot" })?]
+    link(mut g, left[0], right[0], ANY, .Curve)?
+    link(mut g, left[0], right[1], ANY, .Dashed)?
+    link(mut g, left[1], right[1], ANY, .Pulses)?
+    link(mut g, left[1], right[2], ANY, .Step)?
+    link(mut g, left[2], right[2], ANY, .Straight)?
+    link(mut g, left[2], right[3], ANY, .Beads)?
+    g
+}
+
+/// Two groups, and a node that belongs to none of them yet.
+fn groups() -> clotho_core.Editor<Kind, Wire> fails { clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownNode } {
+    let g = clotho_core.Editor.new<Kind, Wire>()
+    let wool = put(mut g, 0.0, 0.0, .Plain { text: "wool" })?
+    let wash = put(mut g, 20.0, 90.0, .Plain { text: "wash" })?
+    let comb = put(mut g, 190.0, 40.0, .Plain { text: "comb" })?
+    let warp = put(mut g, 440.0, 190.0, .Plain { text: "warp" })?
+    let weft = put(mut g, 430.0, 290.0, .Plain { text: "weft" })?
+    let loose = put(mut g, 120.0, 300.0, .Plain { text: "drag me in" })?
+    link(mut g, wool, comb, ANY, .Curve)?
+    link(mut g, wash, comb, ANY, .Curve)?
+    link(mut g, comb, warp, ANY, .Curve)?
+    link(mut g, comb, weft, ANY, .Curve)?
+    link(mut g, loose, weft, ANY, .Dashed)?
+    for (ids, text) in [([wool, wash, comb].to_vec(), "Prepare"), ([warp, weft].to_vec(), "Weave")].to_vec() {
+        let id = g.add_group(ids, 26.0, clotho_core.Group { title: 30.0 }, Kind.Group { text: text.clone() })?
+        if g.node(id) is .Some(n) { g.set_options(id, .{ resize: .Some(.{ min: .{ w: 160.0, h: 90.0 } }), ..n.options })? }
+    }
+    g
+}
+
+/// 500 nodes, loose at first. [[State.fly]] makes the logo of them.
+fn many() -> clotho_core.Editor<Kind, Wire> fails { clotho_core.BadNode, clotho_core.Rejected } {
+    let g = clotho_core.Editor.new<Kind, Wire>()
+    let ids: Vec<clotho_core.NodeId> = []
+    for i in 0..FACE.len {
+        let w = FACE[i][4].to_f32()
+        let k = Kind.Small
+        let hs = handles(k)
+        ids.push(g.add_node(corner(FACE[i][0], FACE[i][1], w), .{ w, h: w / 1.6 }, move hs, move k)?)
+    }
+    for i in 0..THREADS.len { link(mut g, ids[THREADS[i][0].to_u64()], ids[THREADS[i][1].to_u64()], ANY, .Curve)? }
+    // The layers are wide.
+    g.viewport = g.viewport.with_zoom_limits(0.03, 4.0)
+    g
+}
+
+/// The corner of a node that is `w` wide and has its middle at `x`, `y`.
+fn corner(x: i16, y: i16, w: f32) -> clotho_core.Point { .{ x: x.to_f32() - w * 0.5, y: y.to_f32() - w / 3.2 } }
+
+/// The places of all nodes in the logo.
+fn face() -> Vec<clotho_core.Point> { [corner(FACE[i][2], FACE[i][3], FACE[i][4].to_f32()) for i in 0..FACE.len] }
+
+// ── What flows along the edges ───────────────────────────────────────────────
+
+/// The node whose edge ends at this handle.
+fn source(g: clotho_core.Editor<Kind, Wire>, id: clotho_core.NodeId, handle: u32) -> Option<clotho_core.NodeId> {
+    for e in g.edges() { if e.to.node == id && e.to.handle == handle { return .Some(e.from.node) } }
+    .None
+}
+
+fn amount(g: clotho_core.Editor<Kind, Wire>, id: clotho_core.NodeId, handle: u32) -> Option<f32> {
+    let .Some(from) = source(g, id, handle) else { return .None }
+    let .Some(n) = g.node(from) else { return .None }
+    if n.data is .Amount { value, .. } { .Some(value) } else { .None }
+}
+
+/// How the thread looks: strands, swing and color. What is not connected counts as nothing.
+@derive(Copy, Eq, Show)
+struct Thread { strands: u32, swing: f32, ink: Option<u64> }
+
+fn thread_at(g: clotho_core.Editor<Kind, Wire>, id: clotho_core.NodeId) -> Thread {
+    let ink: Option<u64> = .None
+    if source(g, id, INK) is .Some(from) { if g.node(from) is .Some(n) { if n.data is .Color { ink: i } { ink = .Some(i) } } }
+    Thread { strands: 1 + std.f32.round((amount(g, id, AMOUNT) ?? 0.0) * 8.0).to_u32(), swing: amount(g, id, SECOND) ?? 0.0, ink }
+}
+
+/// The thread that arrives at the page, if any does.
+fn page_thread(g: clotho_core.Editor<Kind, Wire>) -> Option<Thread> {
+    for n in g.nodes() {
+        if n.data != Kind.Page { continue }
+        if source(g, n.id, THREAD) is .Some(from) { return .Some(thread_at(g, from)) }
+    }
+    .None
+}
+
+/// What the chart shows: the switches, with each one spread over its neighbours.
+fn values(g: clotho_core.Editor<Kind, Wire>, id: clotho_core.NodeId) -> Vec<f32> {
+    let on: u32 = 0
+    if source(g, id, ROW) is .Some(from) { if g.node(from) is .Some(n) { if n.data is .Steps { on: x } { on = x } } }
+    let now = [if (on >> i) & 1 == 1 { 1.0f32 } else { 0.0f32 } for i in 0..STEPS]
+    let rounds = std.f32.round((amount(g, id, AMOUNT) ?? 0.0) * 12.0).to_u32()
+    for _round in 0..rounds {
+        let n = now.len()
+        now = [now[if i == 0 { 0u64 } else { i - 1 }] * 0.25 + now[i] * 0.5 + now[if i + 1 == n { i } else { i + 1 }] * 0.25 for i in 0..n]
+    }
+    now
+}
+
+fn name_at(g: clotho_core.Editor<Kind, Wire>, id: clotho_core.NodeId) -> str {
+    if source(g, id, TEXT) is .Some(from) { if g.node(from) is .Some(n) { if n.data is .Name { text } { return text.clone() } } }
+    "No name"
+}

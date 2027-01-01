@@ -1,4 +1,4 @@
-/// The code samples of the README, line by line. tools/check-snippets.mjs compares them.
+/// The code samples of the README and of docs/guide, line by line. tests/snippets.mjs compares them.
 namespace snippets_example
 
 @derive(std.Json)

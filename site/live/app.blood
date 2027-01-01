@@ -1,0 +1,162 @@
+/// The program behind the start page: one editor that changes its graph while the page scrolls.
+namespace site_live
+
+const WEAVE: u32 = 0
+const LOOKS: u32 = 2
+const MANY: u32 = 4
+
+struct State {
+    flow: clotho.Flow<Kind, Wire>
+    /// The graphs that do not show now. In the place of the one that does is an empty one.
+    rest: Vec<clotho_core.Editor<Kind, Wire>>
+    at: u32 = 0
+    /// Whether the user has moved the view, so that it should stay.
+    moved: bool = false
+    /// Without moving pulses, for people who prefer that.
+    calm: bool = false
+    /// Set while the 500 nodes fly: where each of them comes from and goes to.
+    flight: Option<Flight> = .None
+    said: str = ""
+}
+
+struct Flight { from: Vec<clotho_core.Point>, to: Vec<clotho_core.Point> }
+
+enum Msg {
+    Flow(clotho.Msg)
+    Turn { id: clotho_core.NodeId, to: f32 }
+    Paint { id: clotho_core.NodeId, ink: u64 }
+    Switch { id: clotho_core.NodeId, step: u32 }
+    Rename { id: clotho_core.NodeId, to: str }
+    /// The next look for an edge.
+    Next { id: clotho_core.EdgeId }
+}
+
+fn State.new() -> State fails { clotho_core.BadNode, clotho_core.Rejected, clotho_core.UnknownNode } {
+    let s = State { flow: clotho.Flow.new<Kind, Wire>(ui.Theme.dark()), rest: [clotho_core.Editor.new<Kind, Wire>(), anything()?, looks()?, groups()?, many()?] }
+    s.flow.editor = weave()?
+    for i in 0..s.rest.len() { forget(mut s.rest[i]) }
+    forget(mut s.flow.editor)
+    s.flow.corner = 3.0
+    // The page shows through, so that its thread runs behind the nodes.
+    s.flow.colors = clotho.Colors {
+        background: ui.Color.clear(), grid: PAPER.with_alpha(0.13), edge: FAINT, handle: PAPER, group: RED.with_alpha(0.10), group_border: RED.with_alpha(0.55)
+        selected: RED, panel: CARD, panel_border: BORDER, sign: PAPER
+    }
+    s.flow.grid = .Some(clotho.Grid { gap: 20.0 })
+    s.flow.edge_pan = false
+    named(mut s)
+    s
+}
+
+/// The graph that somebody begins with is not something to undo.
+fn forget(mut g: clotho_core.Editor<Kind, Wire>) {
+    g.set_undo_limit(0)
+    g.set_undo_limit(200)
+}
+
+fn named(mut s: State) { s.flow.name_nodes({ n => spoken(n.data) }) }
+
+/// Shows graph `to` in a canvas of this size. The others keep what the user did to them.
+fn State.show(mut s: State, to: u32, area: clotho_core.Size) {
+    if to.to_u64() >= s.rest.len() { return }
+    s.land()
+    if to != s.at {
+        let next = std.mem.replace(mut s.rest[to.to_u64()], clotho_core.Editor.new<Kind, Wire>())
+        next.clear_selection()
+        s.rest[s.at.to_u64()] = std.mem.replace(mut s.flow.editor, move next)
+        s.at = to
+        s.flow.grid = if to == MANY { .None } else { .Some(clotho.Grid { gap: 20.0 }) }
+        s.moved = false
+        named(mut s)
+    }
+    s.fit(area)
+}
+
+/// Shows all nodes, if the user has not chosen a view.
+fn State.fit(mut s: State, area: clotho_core.Size) {
+    if s.moved { return }
+    let .Some(all) = s.flow.editor.bounds() else { return }
+    let padding = std.f32.min(area.w, area.h) * (if s.at == MANY { 0.05f32 } else { 0.07f32 })
+    let v = s.flow.editor.viewport.fitted(all, area, padding)
+    // Not larger than life, where there is a lot of room.
+    if v.zoom() > 1.25 { v = v.zoomed(.{ x: area.w * 0.5, y: area.h * 0.5 }, 1.25 / v.zoom()) }
+    s.flow.editor.viewport = v
+}
+
+/// Begins to move the 500 nodes: into the logo, or to where the automatic layout wants them.
+fn State.fly(mut s: State, arrange: bool) {
+    if s.at != MANY || s.flow.busy() { return }
+    s.land()
+    let from = [n.at for n in s.flow.editor.nodes()]
+    let to: Vec<clotho_core.Point> = []
+    if arrange {
+        // Asks for the places and takes them back at once, so that the nodes can move there slowly.
+        if !s.flow.editor.arrange(clotho_core.Layout { direction: .Down, gap: 24.0, layer_gap: 90.0 }) { return }
+        to = [n.at for n in s.flow.editor.nodes()]
+        let _ = s.flow.editor.undo()
+    } else {
+        to = face()
+        // Somebody has deleted some.
+        if to.len() != from.len() { return }
+    }
+    // All the small steps are one to undo.
+    s.flow.editor.begin() catch { _ => return }
+    s.flow.view_only = true
+    s.flight = .Some(Flight { from, to })
+}
+
+/// Moves the flying nodes to the part `u` of their way, and ends the flight at 1.
+fn State.step(mut s: State, u: f32, area: clotho_core.Size) {
+    let .Some(f) = std.mem.replace(mut s.flight, .None) else { return }
+    let ids = [n.id for n in s.flow.editor.nodes()]
+    for i in 0..ids.len() {
+        // Not all at the same time.
+        let late = ((i * 37) % 100).to_f32() * 0.003
+        let x = std.f32.clamp((u - late) / 0.7, 0.0, 1.0)
+        let y = 1.0 - (1.0 - x) * (1.0 - x) * (1.0 - x)
+        let (a, b) = (f.from[i], f.to[i])
+        s.flow.editor.move_node(ids[i], if u >= 1.0 { b } else { .{ x: std.f32.lerp(a.x, b.x, y), y: std.f32.lerp(a.y, b.y, y) } }) catch { _ => {} }
+    }
+    if u >= 1.0 {
+        let _ = s.flow.editor.commit()
+        s.flow.view_only = false
+    } else { s.flight = .Some(move f) }
+    s.fit(area)
+}
+
+/// Ends a flight at once.
+fn State.land(mut s: State) { if s.flight is .Some(_) { s.step(1.0, .{ w: 0.0, h: 0.0 }) } }
+
+fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        .Flow(m) => {
+            let before = s.flow.editor.viewport
+            let _ = s.flow.update(m, mut cmds, { m => Msg.Flow(m) }) { _from, x, _to, y => if may_link(x, y) { .Some(Wire {}) } else { .None } }
+            // The button that shows everything gives the view back to the page.
+            if m is .Fit { .. } { s.moved = false } else if s.flow.editor.viewport != before { s.moved = true }
+            if s.flow.take_announcement() is .Some(text) { s.said = move text }
+        }
+        .Turn { id, to } => {
+            let .Some(n) = s.flow.editor.node(id) else { return cmds }
+            if n.data is .Amount { knob, .. } { set(mut s, id, .Amount { knob, value: to }) }
+        }
+        .Paint { id, ink } => set(mut s, id, .Color { ink })
+        .Switch { id, step } => {
+            let .Some(n) = s.flow.editor.node(id) else { return cmds }
+            if n.data is .Steps { on } { set(mut s, id, .Steps { on: on ^ (1u32 << step) }) }
+        }
+        .Rename { id, to } => set(mut s, id, .Name { text: move to })
+        .Next { id } => {
+            let .Some(e) = s.flow.editor.edge(id) else { return cmds }
+            s.flow.editor.set_edge_data(id, Wire { line: after(e.data.line) }) catch { _gone => {} }
+        }
+    }
+    named(mut s)
+    cmds
+}
+
+fn set(mut s: State, id: clotho_core.NodeId, move to: Kind) { s.flow.editor.set_node_data(id, move to) catch { _gone => {} } }
+
+fn after(l: Line) -> Line {
+    match l { .Curve => .Step, .Step => .Straight, .Straight => .Dashed, .Dashed => .Pulses, .Pulses => .Beads, .Beads => .Curve }
+}

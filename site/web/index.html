@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clotho. Node editors for the Blood language</title>
+<meta name="description" content="A library for node editors in Blood, for windows and the browser. Try it here: this page hangs on the thread of a graph that you can change.">
+<meta name="theme-color" content="#0b0b0d">
+<meta property="og:title" content="Clotho. Node editors for the Blood language">
+<meta property="og:description" content="One thread, many nodes. Drag them, connect them, and watch the page follow.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sisekipp.github.io/clotho/">
+<meta property="og:image" content="https://sisekipp.github.io/clotho/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="home.css">
+<script>document.documentElement.classList.add('js')</script>
+<script type="module" src="home.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<canvas id="thread" aria-hidden="true"></canvas>
+<header class="top">
+  <a class="home" href="./" aria-label="Clotho, start page"><img src="mark.svg" alt="" width="36" height="36"><span>Clotho</span></a>
+  <nav aria-label="Main">
+    <a href="docs/">Docs</a>
+    <a href="clotho.mp4">Film</a>
+    <a href="https://github.com/sisekipp/clotho">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="story">
+  <div class="stage">
+    <div id="surface" role="group" aria-label="A node editor made with Clotho">
+      <canvas id="back" aria-hidden="true"></canvas>
+      <canvas id="labels" aria-hidden="true"></canvas>
+      <div id="access"></div>
+    </div>
+    <img class="still" src="still.png" alt="A node editor: two numbers flow into a sum, and the sum and a text into a node that shows the result." hidden>
+    <button class="gate" hidden><span>Touch to try it</span></button>
+    <button class="leave" hidden>Done</button>
+  </div>
+
+  <section class="chapter hero here" data-graph="0"><div class="words">
+    {{logo}}
+    <h1>Node editors for the Blood language.</h1>
+    <p class="live">That is one, running in this page. Its last node holds the thread that the page hangs on. <strong>Pull a slider. Cut an edge.</strong></p>
+    <p class="go"><a class="button" href="docs/first-editor/">Build your own</a> <a class="quiet" href="docs/">Read the docs</a></p>
+  </div></section>
+
+  <section class="chapter" id="nodes" data-graph="1"><div class="words">
+    <h2 data-knot>A node is <mark>whatever you draw.</mark></h2>
+    <p>Switches, a slider, a text field, a chart. Clotho moves and connects them. What is inside belongs to your program.</p>
+    <p class="live">Flip a switch and follow it into the chart.</p>
+    <p class="more"><a href="docs/nodes/">Nodes</a></p>
+  </div></section>
+
+  <section class="chapter" id="edges" data-graph="2"><div class="words">
+    <h2 data-knot>An edge shows <mark>what it means.</mark></h2>
+    <p>Your program is asked for the look of each edge while drawing, so it can follow your data. Or you paint along the path yourself.</p>
+    <p class="live">Click on a label for the next look.</p>
+    <p class="more"><a href="docs/edges/">Edges</a></p>
+  </div></section>
+
+  <section class="chapter" id="groups" data-graph="3"><div class="words">
+    <h2 data-knot>Groups take nodes in <mark>and let them go.</mark></h2>
+    <p>What is in a group moves, hides, gets copied and deleted with it. A group can also hold other groups.</p>
+    <p class="live">Drag the lonely node into one of them.</p>
+    <p class="more"><a href="docs/groups/">Groups</a></p>
+  </div></section>
+
+  <section class="chapter" id="many" data-graph="4"><div class="words">
+    <h2 data-knot>500 nodes. <mark>One layout.</mark></h2>
+    <p>Each of them can be dragged. If your program makes the graph, Clotho finds the places. And all of it is one step to undo.</p>
+    <div class="play live"><button data-do="arrange">Arrange</button><button data-do="undo">Undo</button><button data-do="face" class="quiet">Make a face</button></div>
+    <p class="more"><a href="docs/layout/">Automatic layout</a></p>
+  </div></section>
+</div>
+
+<section class="scene" id="code"><div class="wrap">
+  <h2 data-knot>All it takes <mark>to begin.</mark></h2>
+  <div class="listing">
+<pre tabindex="0" aria-label="The state of an editor, and how it is drawn"><code>{{code}}</code></pre>
+    <ol>
+      <li><b>Your data.</b> Here each node carries a text, and an edge nothing.</li>
+      <li><b>The canvas.</b> It pans, zooms, selects, connects and undoes.</li>
+      <li><b>Your node.</b> Anything that Blood's <code>ui</code> can draw.</li>
+      <li><b>Your change.</b> It arrives like every other message of your program.</li>
+    </ol>
+  </div>
+  <p class="more"><a href="docs/first-editor/">The whole program, step by step</a></p>
+</div></section>
+
+<section class="scene" id="both"><div class="wrap">
+  <h2 data-knot>In a window. <mark>In a browser.</mark></h2>
+  <p class="lead">The same program, and the same result: a test plays one sequence of inputs into both and compares where every node ends up.</p>
+  <dl class="places">
+    <div><dt>Chrome</dt><dd>Mouse, keyboard and fingers</dd></div>
+    <div><dt>Firefox</dt><dd>Mouse and keyboard</dd></div>
+    <div><dt>Safari</dt><dd>Mouse and keyboard. Nobody has checked the picture yet</dd></div>
+    <div><dt>macOS</dt><dd>In a window</dd></div>
+    <div><dt>Linux</dt><dd>In a window, under X11</dd></div>
+    <div><dt>Windows</dt><dd>In a window, experimental</dd></div>
+  </dl>
+  <p class="more"><a href="docs/platforms/">What was tested, and how</a></p>
+</div></section>
+
+<section class="scene" id="keys"><div class="wrap">
+  <h2 data-knot>The mouse <mark>is optional.</mark></h2>
+  <p class="lead">Every node and edge can be reached with the keyboard, and a screen reader says what it is called. Only connecting two nodes still needs a pointer.</p>
+  <ul class="keys">
+    <li><kbd>Tab</kbd> from node to node</li>
+    <li><kbd>Enter</kbd> selects</li>
+    <li><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> move</li>
+    <li><kbd>Delete</kbd> removes</li>
+    <li><kbd>Ctrl</kbd><kbd>Z</kbd> takes it back</li>
+  </ul>
+  <p class="more"><a href="docs/keyboard/">Keyboard and screen reader</a></p>
+</div></section>
+
+<section class="scene" id="rest"><div class="wrap">
+  <h2 data-knot>And you get <mark>for free:</mark></h2>
+  <ul class="free">
+    <li><a href="docs/undo-and-copy/">Undo and redo</a> for every change</li>
+    <li><a href="docs/undo-and-copy/#copying-and-pasting">Copy and paste</a>, with the edges between</li>
+    <li><a href="docs/saving/">Saving</a> as JSON, checked when it is loaded</li>
+    <li><a href="docs/canvas/#minimap-and-buttons">A minimap</a> and buttons to zoom</li>
+    <li><a href="docs/canvas/#grid-and-snapping">A grid</a> that nodes snap to</li>
+    <li><a href="docs/core/">The graph on its own</a>, without a screen</li>
+  </ul>
+</div></section>
+
+<section class="scene start"><div class="wrap">
+  <h2 data-knot>Now pick up <mark>the thread.</mark></h2>
+  <p class="lead">With <a href="docs/installation/">Blood 0.0.28</a>, in the folder of your program:</p>
+<pre tabindex="0"><code>{{install}}</code></pre>
+  <p class="go"><a class="button" href="docs/first-editor/">Build your first editor</a> <a class="quiet" href="https://github.com/sisekipp/clotho">Look at the code</a></p>
+  <p class="note">This is an early version. Its API will still change, and Blood itself is early pre-alpha.</p>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <p><a href="docs/">Docs</a> <a href="clotho.mp4">Film</a> <a href="docs/changelog/">Changelog</a> <a href="https://github.com/sisekipp/clotho">GitHub</a> <a href="https://github.com/sisekipp/clotho/tree/main/site">How this page works</a></p>
+  <p>In Greek mythology, <a href="https://en.wikipedia.org/wiki/Clotho">Clotho</a> spins the thread of life. The ideas of nodes, edges and handles come from <a href="https://reactflow.dev">React Flow</a>. MIT License.</p>
+</div></footer>
+<p id="said" class="unseen" role="status"></p>
+</body>
+</html>
