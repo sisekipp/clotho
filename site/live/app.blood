@@ -44,6 +44,8 @@ fn State.new() -> State fails { clotho_core.BadNode, clotho_core.Rejected, cloth
     }
     s.flow.grid = .Some(clotho.Grid { gap: 20.0 })
     s.flow.edge_pan = false
+    // Otherwise a node disappears behind a later one that it is dragged to.
+    s.flow.lift_selected = true
     named(mut s)
     s
 }
