@@ -98,6 +98,8 @@ try {
   const { start } = await import('./clotho.js');
   let area = '';
   program = await start({
+    // Lines flickered in Firefox, and the host copies the picture of WebGPU while it is still being drawn. Canvas 2D needs no copies.
+    webgpu: !navigator.userAgent.includes('Firefox/'),
     after(p) {
       speak(p.text('take_said'));
       // Another size needs another view. The next frame shows it, because this one is being drawn.

@@ -48,5 +48,5 @@ The option `after` names a function that runs after a key, the end of a press an
 ## Good to know
 
 - There can be one editor per page, because Blood's host looks for the element `surface`.
-- Blood draws with WebGPU, and where that is missing with Canvas 2D, which is slower.
+- Blood draws with WebGPU, and where that is missing with Canvas 2D, which is slower. `start({ webgpu: false })` always takes Canvas 2D.
 - `web.sh` fetches the files of Blood and Clotho for the versions that belong together. Do not mix them.

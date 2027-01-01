@@ -3,6 +3,10 @@
 Until 1.0, a new version may change names and behavior. What a program has to change stands here. The number is the same for `clotho` and
 `clotho_core`.
 
+## Next
+
+- **Browser:** `start({ webgpu: false })` draws with Canvas 2D, also where the browser has WebGPU.
+
 ## 0.1.0
 
 The first version, for Blood 0.0.28.

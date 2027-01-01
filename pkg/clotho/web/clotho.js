@@ -20,6 +20,7 @@ const STANDARD = ['Mod+a', 'Mod+c', 'Mod+v', 'Mod+x', 'Mod+z', 'Mod+Shift+z']
  *   The browser draws fields itself, so this has to fit what the program draws.
  * - `open(exports, width, height, reduced)`: opens the program and returns its handle, if it is not `open_surface`.
  * - `after(program)`: runs after a key, the end of a press, and a change of the size.
+ * - `webgpu: false`: draws with Canvas 2D, also where the browser has WebGPU.
  * - `settle: false`: keeps the layers as Blood made them, to compare the picture and the speed.
  *
  * Returns the program: its `exports`, its `handle`, and `text`, `send` and `refresh`, see below.
@@ -31,8 +32,14 @@ export async function start(options = {}) {
   }
   Object.assign(field, options.field)
   hook(options)
+  if (options.webgpu === false) hideWebGPU()
   await import('./host.js')
   return program
+}
+
+// The host has no setting for it, and looks for `navigator.gpu` once, before it opens the program.
+function hideWebGPU() {
+  Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true })
 }
 
 const shortcuts = new Set(), field = { size: 14 / 32, inset: 8 / 32 }
@@ -84,7 +91,10 @@ function hook({ open, after, settle: settled = true }) {
     WebAssembly.instantiate = instantiate
     const own = program.exports = instance.exports
     const exports = { ...own }
-    exports.open_surface = (...args) => program.handle = open ? open(own, ...args) : own.open_surface(...args)
+    exports.open_surface = (...args) => {
+      delete navigator.gpu // gives the page back what `hideWebGPU` has covered
+      return program.handle = open ? open(own, ...args) : own.open_surface(...args)
+    }
     exports.step_surface = (handle, now, kind, mods, ...rest) => {
       const [a, b] = rest
       if (stale) {
