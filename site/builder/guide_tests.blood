@@ -57,5 +57,5 @@ test "a picture comes along" {
 }
 
 test "the commands of a guide are found" {
-    assert commands("```sh\nblood new a\nblood pkg add x\nblood pkg add y\n```", "blood pkg add") == "blood pkg add x\nblood pkg add y"
+    assert commands("```sh\nblood new a\nblood pkg add x\nblood pkg add y\n```\n\n```sh\nblood pkg add y\n```", "blood pkg add") == "blood pkg add x\nblood pkg add y"
 }

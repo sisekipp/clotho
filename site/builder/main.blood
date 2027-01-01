@@ -97,8 +97,15 @@ fn sample(program: str) -> str {
     std.text.join(shown, "\n")
 }
 
-/// The lines of a guide that begin like this.
-fn commands(guide: str, begin: str) -> str { std.text.join([l.clone() for l in guide.lines() if l.starts_with(begin)], "\n") }
+/// The lines that begin like this, from the first code of a guide that has any.
+fn commands(guide: str, begin: str) -> str {
+    let found: Vec<str> = []
+    for l in guide.lines() {
+        if l.starts_with(begin) { found.push(l.clone()) }
+        if l.starts_with("```") && found.len() > 0 { break }
+    }
+    std.text.join(found, "\n")
+}
 
 fn fill(page: str, holes: [(str, str)]) -> str {
     let out = page.clone()
