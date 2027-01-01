@@ -1,6 +1,6 @@
 /// Lets a web page run this program, through `ui.web.Surface`. Written by Clotho's web.sh. The page calls these
 /// functions; the program itself needs `State.new`, `draw` and `on`, and must be able to live in a `std.hot` box.
-/// Adapted from tools/ui-preview/frame.blood in https://github.com/anomalyco/blood (v0.0.28),
+/// Adapted from tools/ui-preview/frame.blood in https://github.com/anomalyco/blood (v0.0.30),
 /// MIT License, Copyright (c) 2026 Anomaly. The full notice is in web/LICENSE-blood.txt.
 namespace @NAME@
 

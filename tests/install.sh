@@ -14,7 +14,7 @@ blood new editor
 cd editor
 blood toolchain use "$version"
 blood pkg add ui --allow-ffi --allow-callback blood_ui_live_relayout_cb
-blood pkg add "github:$repo" --rev "$commit" --path pkg/clotho
+blood pkg add "github:$repo" --rev "$commit" --path pkg/clotho --allow-ffi
 blood pkg add "github:$repo" --rev "$commit" --path pkg/clotho_core
 sed 's/^namespace hello_example/namespace editor/' "$root/examples/hello/main.blood" > main.blood
 blood check

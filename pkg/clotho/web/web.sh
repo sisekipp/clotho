@@ -6,8 +6,8 @@
 #
 # This file can be used on its own. It then downloads the rest from the version below.
 set -euo pipefail
-clotho=v0.1.0
-blood=v0.0.28 # the browser files have to come from the same version as the compiler
+clotho=v0.1.1
+blood=v0.0.30 # the browser files have to come from the same version as the compiler
 from_clotho="https://raw.githubusercontent.com/sisekipp/clotho/$clotho/pkg/clotho/web"
 from_blood="https://raw.githubusercontent.com/anomalyco/blood/$blood"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

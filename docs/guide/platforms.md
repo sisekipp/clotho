@@ -5,7 +5,7 @@ section: Look things up
 order: 210
 ---
 
-Checked with Blood 0.0.28:
+Checked with Blood 0.0.30:
 
 | | State | How it was checked |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Checked with Blood 0.0.28:
 | Safari | Works, picture not seen yet | The same tests in Safari 27 on macOS 26, without fingers and files. The machine cannot show pages, so nobody has seen the picture yet. WebKit, which Safari is made of, passes with pictures. |
 | macOS | Works | All tests, and the example in a window |
 | Linux | Works | All tests, and a [node dragged](../../tests/window.sh) in the example under X11. Wayland was not tried. |
-| Windows | Works, experimental | The tests of the packages, and a [node dragged](../../tests/window.ps1) in the first example. The larger example does not build, because Blood refuses its own package for file dialogs. |
+| Windows | Works, experimental | The tests of the packages, and a [node dragged](../../tests/window.ps1) in the first example. The larger example builds, but nobody has used it there yet. |
 
 Not tested at all: a real touch screen, a screen reader, and a trackpad pinch by hand.
 

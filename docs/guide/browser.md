@@ -8,7 +8,7 @@ order: 4
 The same program runs in a web page. A script writes what the page needs:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/sisekipp/clotho/v0.1.0/pkg/clotho/web/web.sh
+curl -fsSLO https://raw.githubusercontent.com/sisekipp/clotho/v0.1.1/pkg/clotho/web/web.sh
 bash web.sh new editor
 ```
 
