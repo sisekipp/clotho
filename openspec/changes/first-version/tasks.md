@@ -13,17 +13,17 @@
 ## 3. Package
 
 - [x] 3.1 Move the browser part to `pkg/clotho/web`; done when the example and `examples/hello` work in Chromium with it
-- [ ] 3.2 Drawing without WebGPU; done when a node was dragged in Chromium and in Firefox on Linux, and the picture shows it
+- [x] 3.2 Drawing without WebGPU; done when a node was dragged in Chromium and in Firefox on Linux, and the picture shows it
 - [ ] 3.3 Version numbers and changelog; done when both packages have version 0.1.0
 - [ ] 3.4 Guide; done when its steps, followed literally in an empty container, lead to an editor in a window and in the browser
 
 ## 4. Platforms
 
-- [ ] 4.1 Find out what Safari, Firefox and Windows can do on GitHub's machines; done when the design says what runs there
+- [x] 4.1 Find out what Safari, Firefox and Windows can do on GitHub's machines; done when the design says what runs there
 - [x] 4.2 Linux window with mouse and keyboard, under X11; done when the scenario "Drag a node" passes
-- [ ] 4.3 Safari and Firefox; done when the example was used there, or the table names what stopped it
-- [ ] 4.4 Windows; done when the example was opened there, or the table names what stopped it
-- [ ] 4.5 Table of platforms; done when it is in the README and every entry names how it was checked
+- [x] 4.3 Safari and Firefox; done when the example was used there, or the table names what stopped it. The picture in Safari follows with 5.1
+- [x] 4.4 Windows; done when the example was opened there, or the table names what stopped it
+- [x] 4.5 Table of platforms; done when it is in the README and every entry names how it was checked
 
 ## 5. Completion
 

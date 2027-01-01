@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test browser.test.mjs",
-    "first": "SITE=${SITE:-../../target/first} node --test first.test.mjs"
+    "test": "node --test --test-reporter=tap browser.test.mjs",
+    "first": "SITE=${SITE:-../../target/first} node --test --test-reporter=tap first.test.mjs"
   },
   "devDependencies": { "playwright": "1.63.0" }
 }

@@ -23,7 +23,7 @@ test('drag, connect, select, delete, rename and zoom', { timeout: 60_000 }, asyn
   await app.drag(SPIN, [200, 324])
   assert.equal((await node(app, 1)).y, start.y + 120)
   await app.click(700, 500)
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
   assert.equal((await node(app, 1)).y, start.y)
 
   await app.drag(SPIN_OUT, WEAVE_IN)
@@ -37,7 +37,7 @@ test('drag, connect, select, delete, rename and zoom', { timeout: 60_000 }, asyn
   assert.equal((await found(app)).filter(c => c.on).length, 2)
   await app.keys('Delete')
   assert.equal(await node(app, 1), undefined)
-  await app.keys('Control+z')
+  await app.keys('ControlOrMeta+z')
   assert.ok(await node(app, 1))
 
   await app.click(...SPIN_NAME)
@@ -48,7 +48,7 @@ test('drag, connect, select, delete, rename and zoom', { timeout: 60_000 }, asyn
   await app.mouse.move(350, 150)
   await app.mouse.wheel(0, -100)
   await until('zoomed', async () => (await node(app, 1)).w > start.w)
-  assert.deepEqual(app.errors, [])
+  assert.deepEqual(await app.errors(), [])
   await app.close()
 })
 
@@ -57,7 +57,7 @@ test('a shortcut of its own reaches the program, and others stay with the browse
   const keys = async () => {
     await app.click(700, 500)
     await app.page.evaluate(() => globalThis.keys = [])
-    await app.keys('Control+d', 'Control+k')
+    await app.keys('ControlOrMeta+d', 'ControlOrMeta+k')
     return app.page.evaluate(() => globalThis.keys)
   }
   assert.deepEqual(await keys(), [])
