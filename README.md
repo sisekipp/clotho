@@ -5,12 +5,12 @@
   <img src="docs/assets/banner-light.svg" alt="Clotho. Node editors for the Blood language. One thread, many nodes." width="860">
 </picture>
 
-[Your first editor](#your-first-editor) · [What it is](#what-it-is) · [The plan](#the-plan) · [What it will not do](#what-it-will-not-do) · [The name](#the-name) · [Working on it](#working-on-it)
+[Guide](docs/guide.md) · [Your first editor](#your-first-editor) · [What it is](#what-it-is) · [The plan](#the-plan) · [What it will not do](#what-it-will-not-do) · [The name](#the-name) · [Working on it](#working-on-it)
 
 </div>
 
 > [!WARNING]
-> **There is no package to install yet.** The canvas works on the desktop and in the browser, but its API will still change. Blood itself is
+> **This is an early version.** The canvas works on the desktop and in the browser, but its API will still change. Blood itself is
 > [early pre-alpha](https://github.com/anomalyco/blood#readme) and changes with every release.
 
 Clotho is a library for node editors in [Blood](https://github.com/anomalyco/blood): boxes you can drag, connected by
@@ -99,7 +99,15 @@ pub fn main() -> u8 {
 }
 ```
 
-Clone this repository, install Blood 0.0.28, and run it, or the larger example:
+Install it with Blood 0.0.28, in the folder of your program. The [guide](docs/guide.md) goes on from here, also to the browser.
+
+```sh
+blood pkg add ui --allow-ffi --allow-callback blood_ui_live_relayout_cb
+blood pkg add github:sisekipp/clotho@v0.1.0 --path pkg/clotho
+blood pkg add github:sisekipp/clotho@v0.1.0 --path pkg/clotho_core
+```
+
+Or clone this repository and run it, or the larger example:
 
 ```sh
 blood run examples/hello

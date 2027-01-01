@@ -14,8 +14,8 @@
 
 - [x] 3.1 Move the browser part to `pkg/clotho/web`; done when the example and `examples/hello` work in Chromium with it
 - [x] 3.2 Drawing without WebGPU; done when a node was dragged in Chromium and in Firefox on Linux, and the picture shows it
-- [ ] 3.3 Version numbers and changelog; done when both packages have version 0.1.0
-- [ ] 3.4 Guide; done when its steps, followed literally in an empty container, lead to an editor in a window and in the browser
+- [x] 3.3 Version numbers and changelog; done when both packages have version 0.1.0
+- [x] 3.4 Guide; done when its steps, followed literally in an empty container, lead to an editor in a window and in the browser
 
 ## 4. Platforms
 

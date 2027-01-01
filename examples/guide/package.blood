@@ -1,0 +1,10 @@
+/// The editor at the end of docs/guide.md: a plan of tasks.
+Package {
+    name: "guide_example"
+    entry: "guide_example.main"
+    deps: [
+        Dep { name: "clotho" }
+        Dep { name: "clotho_core" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

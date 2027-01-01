@@ -3,7 +3,8 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-const lines = text => text.split('\n').map(line => line.trim()).filter(Boolean)
+// The namespace is that of the reader's own project.
+const lines = text => text.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('namespace '))
 const files = readdirSync('examples', { recursive: true }).filter(file => file.endsWith('.blood')).map(file => join('examples', file))
 const examples = files.map(file => `\n${lines(readFileSync(file, 'utf8')).join('\n')}\n`)
 
