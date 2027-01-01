@@ -14,8 +14,8 @@ Clotho SHALL provide the browser code that a canvas needs in addition to Blood's
 - **THEN** the program receives this key, and all other shortcuts of the browser keep working
 
 ### Requirement: Browser without WebGPU
-The page SHALL say in words that the browser is missing WebGPU, instead of staying empty.
+The browser version SHALL be usable in a browser without WebGPU.
 
 #### Scenario: No WebGPU
 - **WHEN** the example is opened in a browser without WebGPU
-- **THEN** a text says what is missing, and a screen reader can read it
+- **THEN** nodes, edges, texts and buttons are visible, and a node can be dragged

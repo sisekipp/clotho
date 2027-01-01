@@ -1,5 +1,5 @@
 /// WebAssembly exports that bind the canvas to `ui.web.Surface`.
-/// Adapted from tools/ui-preview/frame.blood in https://github.com/anomalyco/blood (v0.0.26),
+/// Adapted from tools/ui-preview/frame.blood in https://github.com/anomalyco/blood (v0.0.28),
 /// MIT License, Copyright (c) 2026 Anomaly. The full notice is in LICENSE-blood.txt.
 namespace flow_example_web
 

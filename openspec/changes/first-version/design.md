@@ -11,9 +11,15 @@ Motivation and scope are in [proposal.md](proposal.md). Blood has [no central re
 - With Blood 0.0.28, a copy of this repository compiles without a change, all 196 tests pass, among them the one that compares the end state of the replay, and the browser version builds.
 - `examples/flow` opens as a window with X11 and a software renderer, built with Blood 0.0.28, Clang 19 and wgpu-native 29. Text, edges, minimap and buttons are there. It was only looked at, not used. wgpu-native had to be in the system folders. The [other way that `ui` describes](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/README.md) was refused, because the header lies outside of the package.
 
+**Found during the update to 0.0.28:**
+
+- Without WebGPU, Blood's host [draws with Canvas 2D](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/web/js/render.js) by itself. This plan first said that the page would stay empty. All checks in Chromium on Linux so far ran this way, because there is no graphics card. WebGPU was only seen on the Mac.
+- WebGPU in software does not help: in Chromium on Linux, its picture stays empty, with Blood 0.0.26 as well as with 0.0.28.
+- After a click, pressing Escape no longer shows the focus ring around the canvas. With Tab it appears as before.
+
 **Only read:**
 
-- WebGPU, which the browser version needs, is [on by default](https://web.dev/blog/webgpu-supported-major-browsers) in Safari from version 26 and in Firefox on Windows and on Macs with Apple chips. Firefox on Linux [has it only in Nightly](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status).
+- WebGPU, with which the browser version draws, is [on by default](https://web.dev/blog/webgpu-supported-major-browsers) in Safari from version 26 and in Firefox on Windows and on Macs with Apple chips. Firefox on Linux [has it only in Nightly](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status).
 - Blood calls [Windows experimental](https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md), and says that desktop programs passed there on an earlier compiler.
 
 ## Goals / Non-Goals
@@ -73,7 +79,7 @@ Whether Safari, Firefox and Windows get far enough on GitHub's machines, which h
 
 The README gets a table with one row per platform: *works* if somebody used the example there, *starts* if only a window with the right picture was seen, and *not tested*. What is missing on a platform is stated next to it, such as the screen reader on Linux. A platform that turns out not to work does not hold up the version, as long as macOS and Chrome work.
 
-Without WebGPU, the page says so in words, instead of staying empty.
+Without WebGPU, the example has to be usable too, only slower. Firefox on Linux is such a browser.
 
 ### 6. A version is published only on request
 
