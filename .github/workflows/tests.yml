@@ -1,0 +1,89 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+      - run: blood check
+      - run: blood test
+      - name: The code in the README stands in an example
+        run: node tests/snippets.mjs
+      - name: Specifications
+        run: npx --yes @fission-ai/openspec@2.5.0 validate --all --strict
+        env:
+          OPENSPEC_TELEMETRY: 0
+
+  browser:
+    name: Browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+      - name: Install the linker for WebAssembly
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lld
+      - run: bash examples/flow/web/build.sh
+      - name: Same end state as in the native build
+        run: node examples/flow/web/replay.mjs
+      - name: Install Chromium
+        working-directory: tests/browser
+        run: npm ci && npx playwright install --with-deps --only-shell chromium
+      - name: Use the example with mouse, keyboard and fingers
+        working-directory: tests/browser
+        run: npm test
+
+  install:
+    name: Install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+      - name: Add both packages to an empty project
+        run: bash tests/install.sh "$COMMIT" "$REPOSITORY"
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+
+  window:
+    name: Window on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+      - name: Install what a window needs
+        run: bash tests/linux-packages.sh
+      - run: bash tests/window.sh target/window
+        env:
+          BLOOD_CC: /usr/bin/clang-19
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: window
+          path: target/window/*.png

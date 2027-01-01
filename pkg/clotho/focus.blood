@@ -6,8 +6,8 @@ priv const FOCUS_MARGIN: f32 = 20.0
 /// Half the size of the place on an edge that can have the focus, in view points. `ui` draws the ring inside of it.
 priv const EDGE_STOP: f32 = 12.0
 
-/// All texts of the library. Replace them to translate it. `{id}`, `{from}`, `{to}`, `{x}` and `{y}` stand
-/// for what the canvas puts there.
+/// All texts of the library. Replace them to translate it. `{id}`, `{from}`, `{to}`, `{node}`, `{x}` and
+/// `{y}` stand for what the canvas puts there.
 pub struct Words {
     pub canvas: str
     pub minimap: str
@@ -19,6 +19,8 @@ pub struct Words {
     /// A node that [[Flow.name_nodes]] has not named.
     pub node: str
     pub edge: str
+    /// What [[toolbar]] draws next to a node. `{node}` is the name of the node.
+    pub tools: str
     /// These are for [[Flow.take_announcement]].
     pub moved: str
     pub deleted: str
@@ -29,7 +31,7 @@ pub struct Words {
 pub fn Words.english() -> Words {
     Words {
         canvas: "Node canvas", minimap: "Overview", zoom_in: "Zoom in", zoom_out: "Zoom out", fit: "Fit", lock: "Lock", unlock: "Unlock"
-        node: "Node {id}", edge: "Edge from {from} to {to}"
+        node: "Node {id}", edge: "Edge from {from} to {to}", tools: "Tools for {node}"
         moved: "Moved to {x}, {y}", deleted: "Deleted", undone: "Undone", redone: "Redone"
     }
 }

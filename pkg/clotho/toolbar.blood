@@ -18,6 +18,7 @@ pub fn toolbar<M: std.Storable, N, E>(f: Flow<N, E>, mut v: ui.View<M>, area: cl
     body(mut v)
     v.end(move tools)
     // Nothing below reacts to a press between two buttons.
+    v.describe_label(f.words.tools.replace("{node}", node_name(f, id)))
     v.on_input_masked(ui.InputMask.of(.Down)) { move _ev => .Take }
 }
 

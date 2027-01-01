@@ -378,6 +378,15 @@ openspec list                                   # the changes in progress
 openspec show canvas-feasibility                # one of them
 ```
 
+Every pull request runs the [tests](.github/workflows/tests.yml). On your own machine:
+
+```sh
+blood test
+bash examples/flow/web/build.sh && node examples/flow/web/replay.mjs    # the browser version, same end state as the native one
+cd tests/browser && npm ci && npx playwright install chromium && npm test    # uses it with mouse and keyboard
+bash tests/window.sh                                                    # a window, only on Linux
+```
+
 Ideas and questions are welcome in the [issues](https://github.com/sisekipp/clotho/issues).
 
 Clotho is [MIT licensed](LICENSE).
