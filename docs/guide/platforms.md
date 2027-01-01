@@ -5,7 +5,7 @@ section: Look things up
 order: 210
 ---
 
-Checked with Blood 0.0.28:
+Checked with Blood 0.0.30:
 
 | | State | How it was checked |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 # Opens the first example as a window on Windows, drags a node and looks whether the picture shows it.
-# The larger example does not build there: Blood 0.0.28 refuses its own package `ui.desktop` on Windows.
+# The larger example does not build there: Blood 0.0.30 refuses its own package `ui.desktop` on Windows.
 # Usage: pwsh tests/window.ps1
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot/.."

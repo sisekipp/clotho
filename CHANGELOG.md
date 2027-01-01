@@ -3,6 +3,13 @@
 Until 1.0, a new version may change names and behavior. What a program has to change stands here. The number is the same for `clotho` and
 `clotho_core`.
 
+## 0.1.1
+
+For Blood 0.0.30. Clotho itself works as before. To update a program:
+
+- Add `allow_ffi: true` to the entry of `clotho` in `package.blood`. Blood now asks for this permission for every package that uses `ui`.
+- For the browser, fetch the new `web.sh` and run `bash web.sh files web`, because Blood's drawing code has changed.
+
 ## 0.1.0
 
 The first version, for Blood 0.0.28.

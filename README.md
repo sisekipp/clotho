@@ -99,13 +99,13 @@ pub fn main() -> u8 {
 }
 ```
 
-Install it with Blood 0.0.28, in the folder of your program. The [documentation](docs/guide/index.md) goes on from
+Install it with Blood 0.0.30, in the folder of your program. The [documentation](docs/guide/index.md) goes on from
 here, also to the browser.
 
 ```sh
 blood pkg add ui --allow-ffi --allow-callback blood_ui_live_relayout_cb
-blood pkg add github:sisekipp/clotho@v0.1.0 --path pkg/clotho
-blood pkg add github:sisekipp/clotho@v0.1.0 --path pkg/clotho_core
+blood pkg add github:sisekipp/clotho@v0.1.1 --path pkg/clotho --allow-ffi
+blood pkg add github:sisekipp/clotho@v0.1.1 --path pkg/clotho_core
 ```
 
 Or clone this repository and run it, or the larger example:
@@ -124,13 +124,13 @@ two fingers zoom and pan.
 
 ### Where it works
 
-| | State | How it was checked, with Blood 0.0.28 |
+| | State | How it was checked, with Blood 0.0.30 |
 |---|---|---|
 | Chrome | Works | [17 tests](tests/browser/browser.test.mjs) with mouse, keyboard and fingers, on Linux, macOS and Windows |
 | Firefox | Works | The same tests on all three, without fingers |
 | Safari | Works, picture not seen yet | The same tests in Safari 27 on macOS 26, without fingers and files. The machine cannot show pages, so nobody has seen the picture yet. WebKit, which Safari is made of, passes with pictures |
 | macOS | Works | All tests, and the example in a window |
-| Linux | Works | All tests, and a [node dragged](tests/window.sh) in the example under X11. No screen reader, [`ui` has none there](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/README.md). Wayland was not tried |
+| Linux | Works | All tests, and a [node dragged](tests/window.sh) in the example under X11. No screen reader, [`ui` has none there](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/README.md). Wayland was not tried |
 | Windows | Works, experimental | The tests of the packages, and a [node dragged](tests/window.ps1) in the first example. The larger example does not build, because Blood refuses its own package for file dialogs |
 
 The browser version draws with WebGPU, and where that is missing with Canvas 2D, which is slower. In Safari, Tab goes only through text
@@ -196,7 +196,7 @@ e.remove_node(clean)?
 let _ = e.undo()
 ```
 
-The [full example](examples/core/tour.blood) runs with Blood 0.0.28:
+The [full example](examples/core/tour.blood) runs with Blood 0.0.30:
 
 ```console
 $ blood run examples/core/cli

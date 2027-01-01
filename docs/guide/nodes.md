@@ -30,7 +30,7 @@ exists, also after saving and loading. With a removed node, its edges go too.
 ## Drawing
 
 `clotho.nodes` calls your function for every node that is in view. Draw with everything that Blood's
-[`ui`](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/README.md) offers: texts, fields, buttons, drawings.
+[`ui`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/README.md) offers: texts, fields, buttons, drawings.
 
 The `look` that you get says how the node shows:
 

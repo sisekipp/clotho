@@ -40,6 +40,6 @@ window that you opened yourself with `Window.a11y_announce`. `ui.run` has no way
 ## What is missing
 
 - No screen reader has been tried yet, neither VoiceOver nor any other. The names were read from what `ui` hands to them.
-- Blood has [no screen reader support on Linux](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/README.md).
+- Blood has [no screen reader support on Linux](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/README.md).
 - In Safari, Tab goes only through text fields until [its settings](https://support.apple.com/guide/safari/ibrw1075/mac) say otherwise. Option+Tab
   reaches everything.

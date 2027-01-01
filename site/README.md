@@ -4,7 +4,7 @@ The start page with its live editor, and the documentation from [`docs/guide`](.
 [sisekipp.github.io/clotho](https://sisekipp.github.io/clotho/) with every change on `main`.
 
 ```sh
-bash site/build.sh          # needs Blood 0.0.28 and LLVM's wasm-ld
+bash site/build.sh          # needs Blood 0.0.30 and LLVM's wasm-ld
 npx serve site/dist
 ```
 

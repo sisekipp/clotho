@@ -1,2 +1,2 @@
 /// The graph behind a node editor: nodes, handles, edges, selection, undo and viewport, without a screen.
-Package { name: "clotho_core", version: "0.1.0", caps: [] }
+Package { name: "clotho_core", version: "0.1.1", caps: [] }
