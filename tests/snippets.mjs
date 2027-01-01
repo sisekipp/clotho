@@ -1,6 +1,6 @@
-// Every Blood sample in the README and the guide has to stand, line by line, in an example that is compiled.
+// Every Blood sample in the README and the guides has to stand, line by line, in an example that is compiled.
 // Run it with: node tests/snippets.mjs
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 // The namespace is that of the reader's own project.
@@ -9,7 +9,8 @@ const files = readdirSync('examples', { recursive: true }).filter(file => file.e
 const examples = files.map(file => `\n${lines(readFileSync(file, 'utf8')).join('\n')}\n`)
 
 let count = 0, missing = 0
-for (const page of ['README.md', 'docs/guide.md'].filter(existsSync)) {
+const guides = readdirSync('docs/guide').filter(file => file.endsWith('.md')).map(file => join('docs/guide', file))
+for (const page of ['README.md', ...guides]) {
   for (const [, sample] of readFileSync(page, 'utf8').matchAll(/^```blood\n(.*?)^```/gms)) {
     count++
     const code = lines(sample)

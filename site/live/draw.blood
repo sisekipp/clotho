@@ -1,0 +1,181 @@
+/// How the nodes and edges of the website look.
+namespace site_live
+
+const RED: ui.Color = ui.Color.srgb(220u8, 31u8, 58u8, 1.0)
+const WINE: ui.Color = ui.Color.srgb(92u8, 16u8, 30u8, 1.0)
+const PAPER: ui.Color = ui.Color.srgb(232u8, 230u8, 227u8, 1.0)
+const GREY: ui.Color = ui.Color.srgb(163u8, 161u8, 163u8, 1.0)
+const FAINT: ui.Color = ui.Color.srgb(112u8, 110u8, 117u8, 1.0)
+const BORDER: ui.Color = ui.Color.srgb(58u8, 56u8, 64u8, 1.0)
+const CARD: ui.Color = ui.Color.srgb(23u8, 22u8, 26u8, 1.0)
+const DEEP: ui.Color = ui.Color.srgb(11u8, 11u8, 13u8, 1.0)
+
+fn ink_of(i: Option<u64>) -> ui.Color { if i is .Some(x) { ui.Color.from_rgb(INKS[x], 1.0) } else { FAINT } }
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let area = clotho_core.Size { w: v.width(), h: v.height() }
+    clotho.canvas_with(s.flow, mut v, "flow", area, { m => Msg.Flow(m) }, { e => edge_look(s, e) }) { mut v =>
+        if s.at == LOOKS { for e in s.flow.editor.edges() { on_edge(s, mut v, area, e) } }
+        clotho.nodes(s.flow, mut v, area, { m => Msg.Flow(m) }) { mut v, n, move look => content(s, mut v, n, look) }
+        if s.at == MANY && area.w > 560.0 { clotho.minimap(s.flow, mut v, area, .BottomRight, { m => Msg.Flow(m) }) }
+        clotho.controls(s.flow, mut v, area, if s.at == MANY { .BottomLeft } else { .BottomRight }, { m => Msg.Flow(m) })
+    }
+}
+
+fn edge_look(s: State, e: clotho_core.Edge<Wire>) -> clotho.EdgeLook {
+    if s.at == MANY { return clotho.EdgeLook { shape: .Straight, ink: .Some(WINE), width: 5.0 } }
+    if s.at == WEAVE {
+        // The thread already has its color on the way to the page.
+        if e.to.handle == THREAD { return clotho.EdgeLook { ink: .Some(ink_of(thread_at(s.flow.editor, e.from.node).ink)), width: 4.0, flowing: !s.calm } }
+        return clotho.EdgeLook { width: 2.5 }
+    }
+    let flowing = !s.calm
+    match e.data.line {
+        .Curve => .{ end: .Filled }
+        .Step => .{ shape: .Step, end: .Arrow, ink: .Some(ink_of(.Some(2))) }
+        .Straight => .{ shape: .Straight, end: .Filled, width: 4.0, ink: .Some(PAPER) }
+        .Dashed => .{ line: .Dashed, end: .Arrow, ink: .Some(ink_of(.Some(3))) }
+        .Pulses => .{ flowing, ink: .Some(RED), width: 3.0 }
+        .Beads => .{ line: .Hidden }
+    }
+}
+
+/// A button on every edge that says what it looks like, and the beads.
+fn on_edge(s: State, mut v: ui.View<Msg>, area: clotho_core.Size, e: clotho_core.Edge<Wire>) {
+    if e.data.line == .Beads {
+        let ink = if s.flow.editor.is_edge_selected(e.id) { RED } else { ink_of(.Some(1)) }
+        clotho.edge_paint(s.flow, mut v, area, e, edge_look(s, e)) { mut c, path, _time =>
+            for i in 1..BEADS { c.arc(path.at(i.to_f32() / BEADS.to_f32()), 3.5 * path.zoom, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 2.0 * path.zoom, ..ui.canvas.StrokeStyle.plain(ink) }) }
+        }
+    }
+    let id = e.id
+    let name = match e.data.line { .Curve => "curve", .Step => "step", .Straight => "straight", .Dashed => "dashed", .Pulses => "pulses", .Beads => "your own" }
+    clotho.edge_label(s.flow, mut v, area, e, edge_look(s, e), .{ w: 84.0, h: 26.0 }, { m => Msg.Flow(m) }) { mut v, _e, move look =>
+        let knob = v.style(ui.Style { bg: .Some(DEEP), hover_bg: .Some(WINE), border: .Some(BORDER), border_w: look.px(1.0), radius: look.px(2.0), color: .Some(PAPER), font: ui.Font.sized(look.px(12.0), ui.FACE_MONO), text_align: .Some(.Center), text_trim: .Cap, pad: ui.Insets.all(0.0) })
+        v.button_box("next", name, .Fill, .Fill, knob, Msg.Next { id })
+    }
+}
+
+const BEADS: u32 = 26
+
+/// The inside of a node. Every size goes through `look.px`, so that it grows with the zoom.
+fn content(s: State, mut v: ui.View<Msg>, n: clotho_core.Node<Kind>, look: clotho.Look) {
+    let id = n.id
+    if n.data is .Small {
+        v.rect("box", ui.Box { style: v.style(ui.Style { bg: .Some(RED), radius: look.px(8.0) }), w: .Fill, h: .Fill })
+        return
+    }
+    let small = v.style(ui.Style { color: .Some(GREY), font: ui.Font.sized(look.px(12.0), ui.FACE_MONO), text_trim: .Cap })
+    if n.data is .Group { text } {
+        v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(look.px(12.0), 0.0) }) { mut v =>
+            v.text_box("name", "$text, ${s.flow.editor.inside(id).len()} inside", .Fill, .Hug, small)
+        }
+        return
+    }
+    let card = v.style(ui.Style { bg: .Some(CARD), border: .Some(BORDER), border_w: look.px(1.0), radius: look.px(3.0) })
+    v.col("card", ui.Box { style: card, w: .Fill, h: .Fill, gap: look.px(12.0), pad: ui.Insets.all(look.px(14.0)) }) { mut v =>
+        match n.data {
+            .Amount { knob, value } => {
+                v.text_box("title", "${title(knob)} ${percent(value)}", .Fill, .Hug, small)
+                slider(mut v, title(knob), value, look) { to => Msg.Turn { id, to } }
+            }
+            .Color { ink } => {
+                v.text_box("title", "Color", .Fill, .Hug, small)
+                v.row("inks", ui.Box { w: .Fill, h: .Fixed(look.px(30.0)), gap: look.px(6.0) }) { mut v =>
+                    for i in 0..INKS.len {
+                        let knob = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(INKS[i], 1.0)), border: .Some(if i == ink { PAPER } else { CARD }), border_w: look.px(3.0), radius: look.px(3.0), pad: ui.Insets.all(0.0), color: .Some(ui.Color.clear()) })
+                        v.button_box("ink $i", "", .Fill, .Fill, knob, Msg.Paint { id, ink: i })
+                        v.describe_label("Color ${i + 1}")
+                    }
+                }
+            }
+            .Weave => {
+                v.text_box("title", "Weave", .Fill, .Hug, small)
+                woven(mut v, thread_at(s.flow.editor, id), look.px(202.0), look.px(138.0), look.px(1.0))
+            }
+            .Page => {
+                v.text_box("title", "This page", .Fill, .Hug, v.style(ui.Style { color: .Some(PAPER), font: ui.Font.sized(look.px(14.0), ui.FACE_BOLD), text_trim: .Cap }))
+                v.text_box("what", if page_thread(s.flow.editor) is .Some(_) { "has a thread" } else { "waits for one" }, .Fill, .Hug, small)
+            }
+            .Steps { on } => {
+                v.text_box("title", "Steps", .Fill, .Hug, small)
+                for half in 0..2u32 {
+                    v.row("row $half", ui.Box { w: .Fill, h: .Fixed(look.px(19.0)), gap: look.px(6.0) }) { mut v =>
+                        for i in half * 8..half * 8 + 8 {
+                            let lit = (on >> i) & 1 == 1
+                            let knob = v.style(ui.Style { bg: .Some(if lit { RED } else { DEEP }), hover_bg: .Some(if lit { RED } else { BORDER }), border: .Some(if lit { RED } else { BORDER }), border_w: look.px(1.0), radius: look.px(2.0), pad: ui.Insets.all(0.0) })
+                            v.button_box("step $i", "", .Fill, .Fill, knob, Msg.Switch { id, step: i })
+                            v.describe_label("Step ${i + 1}, ${if lit { "on" } else { "off" }}")
+                        }
+                    }
+                }
+            }
+            .Name { text } => {
+                v.text_box("title", "Name", .Fill, .Hug, small)
+                let input = v.style(ui.Style { bg: .Some(DEEP), border: .Some(BORDER), border_w: look.px(1.0), radius: look.px(2.0), color: .Some(PAPER), pad: ui.Insets.xy(look.px(8.0), 0.0), text_trim: .Cap, font: ui.Font.sized(look.px(14.0), ui.FACE_REGULAR) })
+                v.field("value", "Name", text, ui.FieldSpec { h: .Fixed(look.px(32.0)), style: input }) { move to => Msg.Rename { id, to: move to } }
+            }
+            .Chart => {
+                v.text_box("title", name_at(s.flow.editor, id), .Fill, .Hug, v.style(ui.Style { color: .Some(PAPER), font: ui.Font.sized(look.px(16.0), ui.FACE_BOLD), text_trim: .Cap }))
+                chart(mut v, values(s.flow.editor, id), look.px(292.0), look.px(172.0), look.px(1.0))
+            }
+            .Plain { text } => v.text_box("name", text, .Fill, .Fill, v.style(ui.Style { color: .Some(PAPER), font: ui.Font.sized(look.px(15.0), ui.FACE_MEDIUM), text_align: .Some(.Center) }))
+            _ => {}
+        }
+    }
+}
+
+/// A slider that grows with the zoom, which the one of `ui` does not.
+fn slider(mut v: ui.View<Msg>, name: str, value: f32, look: clotho.Look, to: |f32| -> Msg) {
+    v.stack("slider", ui.Box { w: .Fill, h: .Fixed(look.px(30.0)) }) { mut v =>
+        let bare = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.all(0.0) })
+        v.button_box("knob", "", .Fill, .Fill, bare, to(if value >= 0.99 { 0.0 } else { std.f32.min(1.0, value + 0.125) }))
+        v.describe_label("$name ${percent(value)}")
+        let half = look.px(11.0)
+        v.on_drag { ev =>
+            if ev.kind is .Cancel { return .None }
+            let next = std.f32.clamp((ev.x - ev.rect.x - half) / std.f32.max(1.0, ev.rect.w - half * 2.0), 0.0, 1.0)
+            if next == value { .None } else { .Some(to(next)) }
+        }
+        let (w, h) = (look.size.w * look.px(1.0) - look.px(28.0), look.px(30.0))
+        v.canvas_static("drawing", ui.Size { w, h }) { mut c =>
+            let (x, y) = (half + (w - half * 2.0) * value, h * 0.5)
+            let line = ui.canvas.StrokeStyle { width: half * 0.36, caps: ui.CAP_ROUND, ..ui.canvas.StrokeStyle.plain(BORDER) }
+            c.line(.{ x: half, y }, .{ x: w - half, y }, line)
+            c.line(.{ x: half, y }, .{ x, y }, ui.canvas.StrokeStyle { ink: RED, ..line })
+            c.arc(.{ x, y }, half * 0.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: half, ink: PAPER, ..line })
+        }
+    }
+}
+
+/// The strands around each other, as the page draws them too.
+fn woven(mut v: ui.View<Msg>, t: Thread, w: f32, h: f32, px: f32) {
+    v.canvas_static("woven", ui.Size { w, h }) { mut c =>
+        let st = ui.canvas.StrokeStyle { width: 3.0 * px, caps: ui.CAP_ROUND, ..ui.canvas.StrokeStyle.plain(ink_of(t.ink)) }
+        let parts: u32 = 22
+        for k in 0..t.strands {
+            for i in 0..parts { c.line(strand(t, k, i.to_f32() / parts.to_f32(), w, h, px), strand(t, k, (i + 1).to_f32() / parts.to_f32(), w, h, px), ui.canvas.StrokeStyle { ink: st.ink.with_alpha(1.0 - 0.07 * k.to_f32()), ..st }) }
+        }
+    }
+}
+
+fn strand(t: Thread, k: u32, u: f32, w: f32, h: f32, px: f32) -> ui.canvas.Pt {
+    let turn = k.to_f32() * 6.2832 / t.strands.to_f32()
+    let wide = if t.strands == 1 { 0.0f32 } else { 10.0 * px + 3.0 * px * t.strands.to_f32() }
+    .{ x: w * (0.02 + 0.96 * u), y: h * 0.5 + std.f32.sin(u * 6.2832) * h * 0.28 * t.swing + std.f32.sin(u * 12.0 + turn) * wide * 0.55 }
+}
+
+fn chart(mut v: ui.View<Msg>, values: Vec<f32>, w: f32, h: f32, px: f32) {
+    v.canvas_static("chart", ui.Size { w, h }) { mut c =>
+        let step = w / values.len().to_f32()
+        for i in 0..values.len() {
+            let x = (i.to_f32() + 0.5) * step
+            let top = h - 4.0 * px - values[i] * (h - 24.0 * px)
+            c.line(.{ x, y: h }, .{ x, y: top }, ui.canvas.StrokeStyle { width: step * 0.62, ..ui.canvas.StrokeStyle.plain(WINE) })
+        }
+        for i in 1..values.len() {
+            let (a, b) = (h - 4.0 * px - values[i - 1] * (h - 24.0 * px), h - 4.0 * px - values[i] * (h - 24.0 * px))
+            c.line(.{ x: (i.to_f32() - 0.5) * step, y: a }, .{ x: (i.to_f32() + 0.5) * step, y: b }, ui.canvas.StrokeStyle { width: 3.0 * px, caps: ui.CAP_ROUND, ..ui.canvas.StrokeStyle.plain(RED) })
+        }
+    }
+}

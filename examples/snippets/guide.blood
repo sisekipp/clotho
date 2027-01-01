@@ -1,0 +1,63 @@
+/// The code samples of docs/guide that are in no other example. tests/snippets.mjs compares them.
+namespace snippets_example
+
+fn change_nodes(mut s: State) fails { clotho_core.BadNode, clotho_core.UnknownNode } {
+    let id = s.flow.editor.add_node(.{ x: 40.0, y: 80.0 }, .{ w: 160.0, h: 56.0 }, [
+        .{ id: 1, kind: .Target, side: .Left }
+        .{ id: 2, kind: .Source, side: .Right }
+    ], "spin")?
+    s.flow.editor.move_node(id, .{ x: 60.0, y: 80.0 })?
+    s.flow.editor.resize_node(id, .{ w: 200.0, h: 56.0 })?
+    s.flow.editor.set_node_data(id, "weave")?
+    s.flow.editor.remove_node(id)?
+}
+
+fn handles_of() -> Vec<clotho_core.Handle> {
+    [
+        .{ id: 1, kind: .Target, side: .Left, along: 0.3 }
+        .{ id: 2, kind: .Target, side: .Left, along: 0.7 }
+        .{ id: 3, kind: .Source, side: .Right }
+    ]
+}
+
+fn connect_by_kind(mut s: State, m: clotho.Msg, mut cmds: ui.Cmds<Msg>) {
+    // Handles 1 and 3 carry numbers, 2 and 4 carry texts. Only the same may be connected.
+    let _ = s.flow.update(m, mut cmds, { m => Msg.Flow(m) }) { _from, source, _to, target =>
+        if source.id % 2 == target.id % 2 { .Some(Wire { name: "", broken: false, busy: false }) } else { .None }
+    }
+}
+
+fn connect_two(mut s: State, a: clotho_core.NodeId, b: clotho_core.NodeId) {
+    let wire = Wire { name: "wool", broken: false, busy: false }
+    let _ = s.flow.editor.connect(.{ node: a, handle: 3 }, .{ node: b, handle: 1 }, move wire) catch { why => { s.said = "$why"; return } }
+}
+
+fn change_view(mut s: State, area: clotho_core.Size) {
+    s.flow.editor.fit_all(area, 40.0)                                                         // everything, 40 points from the border
+    s.flow.editor.viewport = s.flow.editor.viewport.panned(100.0, 0.0)
+    s.flow.editor.viewport = s.flow.editor.viewport.zoomed(.{ x: 0.0, y: 0.0 }, 1.2)          // around this point of the view
+    s.flow.editor.viewport = s.flow.editor.viewport.with_zoom_limits(0.5, 2.0)                // 0.1 to 4 at first
+}
+
+fn paint(mut s: State, dark: bool) {
+    let t = if dark { ui.Theme.dark() } else { ui.Theme.light() }
+    s.flow.colors = clotho.Colors { selected: ui.Color.srgb(220u8, 31u8, 58u8, 1.0), ..clotho.Colors.of(t) }
+}
+
+fn add_pair(mut s: State) fails { clotho_core.BadNode, clotho_core.Rejected, clotho_core.GroupOpen } {
+    s.flow.editor.begin()?
+    defer { let _ = s.flow.editor.commit() }
+    let a = s.flow.editor.add_node(.{ x: 0.0, y: 0.0 }, .{ w: 120.0, h: 40.0 }, [.{ id: 1, kind: .Source, side: .Right }], "spin")?
+    let b = s.flow.editor.add_node(.{ x: 200.0, y: 0.0 }, .{ w: 120.0, h: 40.0 }, [.{ id: 1, kind: .Target, side: .Left }], "weave")?
+    let _ = s.flow.editor.connect(.{ node: a, handle: 1 }, .{ node: b, handle: 1 }, Wire { name: "", broken: false, busy: false })?
+}
+
+fn after(e: clotho_core.Editor<Task, ()>, id: clotho_core.NodeId) -> Vec<str> {
+    let names: Vec<str> = []
+    for x in e.edges() {
+        if x.from.node != id { continue }
+        if e.node(x.to.node) is .Some(n) { names.push(n.data.name.clone()) }
+    }
+    names
+}
+

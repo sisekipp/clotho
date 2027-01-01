@@ -1,36 +1,18 @@
-# From an empty folder to your own editor
+---
+title: Your first editor
+description: Two nodes, then your own data, your own rules, and an editor for a plan of tasks.
+section: Start here
+order: 3
+---
 
-At the end of this guide you have an editor for a plan of tasks, in a window and in the browser. It takes about 100 lines of
+At the end of this guide you have an editor for a plan of tasks, in a window. It takes about 100 lines of
 [Blood](https://github.com/anomalyco/blood). You need to have written a little Blood before; `blood guide` is a good start.
 
-<img src="media/guide.png" alt="Three nodes named spin, weave and new, connected by lines. Each has a text field and a button. The button of spin says Done in gray, the others say To do." width="640">
+![Three nodes named spin, weave and new, connected by lines. Each has a text field and a button. The button of spin says Done in gray, the others say To do.](../media/guide.png)
 
-## 1. Install
+Clotho has to be [installed](installation.md) in your project.
 
-You need Blood 0.0.28. Each version of Clotho belongs to one version of Blood, see the [changelog](../CHANGELOG.md).
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh -o install.sh
-sh install.sh --version 0.0.28
-```
-
-On macOS, a window needs nothing else but the Xcode Command Line Tools. What Linux needs is in
-[`linux-packages.sh`](../tests/linux-packages.sh), for Windows there is a [guide by Blood](https://github.com/anomalyco/blood/blob/v0.0.28/docs/windows-bootstrap.md#install-it).
-
-Now make a project and add three packages: Blood's `ui`, the canvas, and the graph behind it.
-
-```sh
-blood new editor
-cd editor
-blood toolchain use 0.0.28
-blood pkg add ui --allow-ffi --allow-callback blood_ui_live_relayout_cb
-blood pkg add github:sisekipp/clotho@v0.1.0 --path pkg/clotho
-blood pkg add github:sisekipp/clotho@v0.1.0 --path pkg/clotho_core
-```
-
-`ui` has to be first, because it opens windows with native code, and you have to allow that.
-
-## 2. A first editor
+## Two nodes
 
 Replace `main.blood` with this:
 
@@ -100,7 +82,7 @@ Drag the nodes, draw a line from handle to handle, rename them, and take it all 
 As always with `ui`, `draw` shows the state and `on` changes it. The state holds a `Flow`, which has the graph, the view and the
 selection. Everything that happens on the canvas arrives as `clotho.Msg`, and `s.flow.update` takes care of it.
 
-## 3. Your own data
+## Your own data
 
 A node carries what you want, here a text. For a plan, it should be a task with a name that can be done. Replace `State` and `Msg`:
 
@@ -133,7 +115,7 @@ fn card(mut v: ui.View<Msg>, n: clotho_core.Node<Task>, look: clotho.Look) {
 }
 ```
 
-## 4. Your own rules
+## Your own rules
 
 `on` gets the new message, and two more things:
 
@@ -196,42 +178,12 @@ Add a minimap and buttons below `clotho.nodes` in `draw`, and the editor is comp
         clotho.controls(s.flow, mut v, area, .BottomLeft, { m => Msg.Flow(m) })
 ```
 
-Your `main.blood` now looks like [`examples/guide`](../examples/guide/main.blood).
+Your `main.blood` now looks like [`examples/guide`](../../examples/guide/main.blood).
 
-## 5. In the browser
+## Where to go from here
 
-The same program runs in a web page. A script writes what the page needs:
-
-```sh
-curl -fsSLO https://raw.githubusercontent.com/sisekipp/clotho/v0.1.0/pkg/clotho/web/web.sh
-bash web.sh new editor
-```
-
-It then tells you the remaining steps: add `ui.web`, put one line into `package.blood`, build, and serve the folder `web`. The build needs
-`clang` and `wasm-ld`, on a Mac from `brew install llvm lld`.
-
-`web/index.html` is yours to change. The editor fills the element with the id `surface`, which can have any size and place. Shortcuts of your
-own with Cmd or Ctrl have to be named in the page, because the browser would keep them otherwise:
-
-```js
-await start({ shortcuts: ['Mod+d'] })
-```
-
-Text fields are real fields of the page, and Blood makes their text white. On a light background, change that in the page:
-
-```css
-#surface input { color: #18181b; caret-color: #18181b }
-```
-
-All other options are described in [`clotho.js`](../pkg/clotho/web/clotho.js).
-
-## 6. Where to go from here
-
-- [Edges](../README.md#edges) with colors, arrowheads and labels
-- [Groups](../README.md#groups), and nodes that can be [resized, locked or hidden](../README.md#nodes)
-- [Saving and loading](../README.md#saving-and-loading)
-- [The larger example](../examples/flow), which uses almost everything
-- [What was tested and what does not work](canvas.md)
-
-For a new version of Clotho or Blood, read the [changelog](../CHANGELOG.md), change the version in `package.blood` and run `blood pkg update`.
-For the browser, also fetch the new `web.sh` and run `bash web.sh files web`.
+- Put it [into a web page](browser.md)
+- Let nodes be [resized, locked or hidden](nodes.md)
+- Give [edges](edges.md) colors, arrowheads and labels
+- [Save](saving.md) the graph and load it again
+- Read [the larger example](../../examples/flow), which uses almost everything
