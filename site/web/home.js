@@ -5,7 +5,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const page = document.documentElement.classList, surface = document.getElementById('surface');
 const chapters = [...document.querySelectorAll('.chapter')], story = document.querySelector('.story');
 const MANY = 4, FLIGHT = 1500;
-const look = thread(document.getElementById('thread'), calm);
+const look = thread(calm);
 
 // The wheel belongs to the page. Only with Ctrl or Cmd, and for a pinch, it zooms the editor. This has to
 // stand here before clotho.js, which otherwise takes every wheel over the canvas.
@@ -62,9 +62,10 @@ for (const button of document.querySelectorAll('[data-do]')) {
   });
 }
 
-// The chapter in the middle of the window is the one that counts.
+// The chapter in the middle of the window is the one that counts. In a narrow window, where the words change in place, it is the one that has arrived at the top.
+const narrow = matchMedia('(max-width: 60rem)');
 function where() {
-  const middle = innerHeight / 2;
+  const middle = narrow.matches ? 1 : innerHeight / 2;
   const here = chapters.findLast((c) => c.getBoundingClientRect().top <= middle) ?? chapters[0];
   if (!here.classList.contains('here')) for (const c of chapters) c.classList.toggle('here', c === here);
   if (+here.dataset.graph !== wanted) show(+here.dataset.graph);

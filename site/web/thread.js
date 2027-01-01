@@ -1,81 +1,91 @@
 // The thread that the page hangs on. The graph in the editor says how many strands it has, how far it swings
 // and which color it is. It runs through a knot beside every headline.
+//
+// One canvas for the whole window would be simpler. But browsers scroll a page before they ask it for a new
+// picture, and on phones the thread then trembled and ran across texts and nodes. So every section has a
+// canvas of its own, and the parts meet where two sections do.
 
 const INKS = [[112, 110, 117], [220, 31, 58], [240, 112, 43], [246, 184, 66], [63, 184, 165], [232, 230, 227]];
-const TAU = Math.PI * 2, mix = (a, b, u) => a + (b - a) * u;
+const TAU = Math.PI * 2, PAUSE = 30, mix = (a, b, u) => a + (b - a) * u;
 
-export function thread(canvas, calm) {
-  const g = canvas.getContext('2d'), knots = [...document.querySelectorAll('[data-knot]')];
-  const button = document.querySelector('.start .button');
-  let goal = { strands: 5, swing: .45, ink: INKS[1], on: 1 }, ask = null, told = -1;
+export function thread(calm) {
   const now = { strands: 5, swing: .45, ink: [...INKS[1]], on: 1 };
-  let w = 0, h = 0, dots = 1, drawn = '';
+  let goal = { ...now, ink: INKS[1] }, ask = null, told = -1, time = 0, last = 0, fresh = true;
+  const scale = () => Math.min(1, innerWidth / 1100), line = () => Math.min(1, .55 + innerWidth / 2400);
 
-  function resize() {
-    dots = Math.min(devicePixelRatio || 1, 2);
-    w = document.documentElement.clientWidth; h = innerHeight;
-    canvas.width = Math.round(w * dots); canvas.height = Math.round(h * dots);
-    drawn = '';
+  const sweep = { canvas: document.querySelector('.sweep'), draw: drawSweep };
+  const parts = [sweep, ...[...document.querySelectorAll('[data-knot]')].map((knot, i, all) => {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'strand';
+    canvas.setAttribute('aria-hidden', 'true');
+    knot.closest('.words, .scene').append(canvas);
+    return { canvas, knot, first: i === 0, button: i === all.length - 1 ? document.querySelector('.start .button') : null, draw: drawStrand };
+  })];
+
+  // Only what is in the window is drawn.
+  const seen = new IntersectionObserver((list) => {
+    for (const e of list) parts.find((p) => p.canvas === e.target).seen = e.isIntersecting;
+    fresh = true;
+  });
+  const sized = new ResizeObserver(() => { for (const p of parts) resize(p); fresh = true; });
+  for (const p of parts) { p.g = p.canvas.getContext('2d'); resize(p); seen.observe(p.canvas); sized.observe(p.canvas.parentElement); }
+
+  function resize(p) {
+    const dots = Math.min(devicePixelRatio || 1, 2), host = p.canvas.parentElement;
+    if (p.knot) {
+      // The middle of the room that is left of the headline.
+      const room = parseFloat(getComputedStyle(p.knot.parentElement).paddingLeft);
+      p.x = p.knot.getBoundingClientRect().left - host.getBoundingClientRect().left - room / 2;
+      p.w = Math.ceil(140 * scale() + 20);
+      p.canvas.style.left = `${p.x - p.w / 2}px`;
+      p.canvas.style.width = `${p.w}px`;
+    } else p.w = p.canvas.clientWidth;
+    p.h = p.canvas.clientHeight;
+    const wide = Math.round(p.w * dots), high = Math.round(p.h * dots);
+    // Setting the size empties a canvas, even if it stays the same.
+    if (p.canvas.width !== wide || p.canvas.height !== high) { p.canvas.width = wide; p.canvas.height = high; }
+    p.dots = dots;
   }
 
-  /** The places that the thread runs through, in the window as it is scrolled now. */
-  function places() {
-    const top = -scrollY, narrow = w <= 960;
-    const all = narrow
-      ? [[-30, top + h * .47], [w * .6, top + h * .5], [w + 50, top + h * .78]]
-      : [[-40, top + h * .9], [w * .42, top + h * .9], [w + 60, top + h * .66]];
-    for (const k of knots) {
-      const r = k.getBoundingClientRect(), room = parseFloat(getComputedStyle(k.parentElement).paddingLeft);
-      all.push([r.left - room * .5, r.top + parseFloat(getComputedStyle(k).lineHeight) * .52, true]);
-    }
-    const b = button.getBoundingClientRect();
-    all.push([b.left - 6, b.top + b.height / 2, false, true]);
-    return all;
-  }
+  const count = () => Math.max(1, Math.round(now.strands));
+  const ink = (k, n) => `rgba(${now.ink.map(Math.round).join()},${now.on * (1 - .55 * k / n) + (1 - now.on) * .35})`;
+  /** How far a strand is beside the middle, `at` a place along the thread. */
+  const beside = (at, k, n, wave) =>
+    Math.sin(at / 46 + k / n * TAU + time * .5) * (n === 1 ? 0 : 4 + n * 1.9) * scale() + Math.sin(at / wave - time * .7) * now.swing * 38 * scale();
 
-  function strand(a, b, i, k, count, time) {
-    // Leaves downward, arrives from above. The first two are the sweep below the title.
-    const flat = i < 2, last = b[3];
-    const reach = flat ? Math.abs(b[0] - a[0]) * .5 : Math.max(60, Math.min(Math.abs(b[1] - a[1]) * .5, h * .7));
-    const c = flat ? [a[0] + reach, a[1]] : [a[0], a[1] + reach], d = flat ? [b[0] - reach, b[1]] : last ? [b[0] - 70, b[1]] : [b[0], b[1] - reach];
-    const long = Math.hypot(b[0] - a[0], b[1] - a[1]), parts = Math.ceil(Math.min(260, Math.max(24, long / 9)));
-    const scale = Math.min(1, w / 1100), turn = k / count * TAU;
-    const wide = count === 1 ? 0 : (4 + count * 1.9) * (flat ? 1.5 : 1) * scale;
-    const far = now.swing * (flat ? 120 : 38) * scale;
-    g.beginPath();
-    for (let n = 0; n <= parts; n++) {
-      const u = n / parts, v = 1 - u, p = v * v * v, q = 3 * v * v * u, r = 3 * v * u * u, s = u * u * u;
-      const x = p * a[0] + q * c[0] + r * d[0] + s * b[0], y = p * a[1] + q * c[1] + r * d[1] + s * b[1];
-      const at = u * long, hold = Math.min(1, at / 130, (long - at) / 130), ease = hold * hold * (3 - 2 * hold);
-      // Below the title, the waves go by the place in the window, so that the two parts of the sweep are one.
-      const free = flat ? .8 : ease, way = flat ? x : at;
-      const off = free * (Math.sin(way / 46 + turn + time * .5) * wide + Math.sin(way / (flat ? 230 : 150) - time * .7) * far);
-      if (flat) g.lineTo(x, y + off); else g.lineTo(x + off, y);
-    }
-    g.stroke();
-  }
-
-  function draw(time) {
-    const all = places();
-    g.setTransform(dots, 0, 0, dots, 0, 0);
-    g.clearRect(0, 0, w, h);
-    g.lineJoin = g.lineCap = 'round';
-    const count = Math.max(1, Math.round(now.strands)), color = now.ink.map(Math.round).join();
-    const scale = Math.min(1, .55 + w / 2400);
-    for (let i = 0; i + 1 < all.length; i++) {
-      const [a, b] = [all[i], all[i + 1]];
-      // From the right edge back to the first headline, it runs outside of the window.
-      if (i === 2 || Math.max(a[1], b[1]) < -200 || Math.min(a[1], b[1]) > h + 200) continue;
-      for (let k = count - 1; k >= 0; k--) {
-        g.strokeStyle = `rgba(${color},${now.on * (1 - .55 * k / count) + (1 - now.on) * .35})`;
-        g.lineWidth = (i < 2 ? 5 : 3.4) * scale;
-        strand(a, b, i, k, count, time);
+  function drawStrand(p) {
+    const { g, w, h } = p, x = w / 2, n = count(), style = getComputedStyle(p.knot);
+    const box = p.canvas.getBoundingClientRect(), y = p.knot.getBoundingClientRect().top - box.top + parseFloat(style.lineHeight) * .52;
+    const b = p.button?.getBoundingClientRect(), end = b ? b.top - box.top + b.height / 2 : h;
+    const hold = (d) => { const u = Math.min(1, Math.max(0, d / 130)); return u * u * (3 - 2 * u); };
+    g.lineWidth = 3.4 * line();
+    for (let k = n - 1; k >= 0; k--) {
+      g.strokeStyle = ink(k, n);
+      g.beginPath();
+      // The places count from the nearer border, so that the next section goes on where this one stops.
+      if (!p.first) for (let at = 0; at <= y; at = at < y ? Math.min(y, at + 8) : y + 1) g.lineTo(x + hold(y - at) * beside(at, k, n, 150), at);
+      g.moveTo(x, y);
+      for (let at = y; at <= end; at = at < end ? Math.min(end, at + 8) : end + 1) {
+        const free = hold(at - y) * (b ? hold(end - at) : 1), turn = b ? Math.max(0, 1 - (end - at) / 60) : 0;
+        g.lineTo(x + free * beside(at - h, k, n, 150) + turn * turn * (w / 2), at);
       }
+      g.stroke();
     }
-    for (const [x, y, knot] of all) {
-      if (!knot || y < -40 || y > h + 40) continue;
-      g.lineWidth = 7 * scale; g.strokeStyle = `rgb(${color})`; g.fillStyle = '#0b0b0d';
-      g.beginPath(); g.arc(x, y, 11 * scale, 0, TAU); g.fill(); g.stroke();
+    g.lineWidth = 7 * line(); g.strokeStyle = ink(0, 1); g.fillStyle = '#0b0b0d';
+    g.beginPath(); g.arc(x, y, 11 * line(), 0, TAU); g.fill(); g.stroke();
+  }
+
+  function drawSweep(p) {
+    const { g, w, h } = p, n = count(), low = innerWidth <= 960;
+    g.lineWidth = 5 * line();
+    for (let k = n - 1; k >= 0; k--) {
+      g.strokeStyle = ink(k, n);
+      g.beginPath();
+      for (let x = -10; x <= w + 10; x += 9) {
+        const u = Math.max(0, x / w - .42) / .58, rise = u * u * (3 - 2 * u);
+        g.lineTo(x, low ? h / 2 + beside(x, k, n, 120) * .8 : h * .78 - rise * h * .5 + beside(x, k, n, 230) * 1.5);
+      }
+      g.stroke();
     }
   }
 
@@ -83,26 +93,32 @@ export function thread(canvas, calm) {
     if (!ask) return;
     const t = ask() >>> 0;
     if (t === told) return;
-    told = t;
+    told = t; fresh = true;
     goal = t ? { strands: t & 255, swing: (t >> 8 & 255) / 100, ink: INKS[t >> 16 & 255], on: 1 } : { strands: 1, swing: 0, ink: INKS[0], on: 0 };
   }
 
-  let last = 0, time = 0;
   function frame(t) {
-    const dt = Math.min(50, t - last) / 1000;
+    requestAnimationFrame(frame);
+    // The thread is slow, so half of the pictures are enough.
+    if (t - last < PAUSE) return;
+    const dt = Math.min(80, t - last) / 1000;
     last = t;
     tell();
+    if (calm.matches && !fresh) return;
+    fresh = false;
     if (!calm.matches) time += dt;
     const u = calm.matches ? 1 : 1 - Math.exp(-dt * 9);
     for (const key of ['strands', 'swing', 'on']) now[key] = mix(now[key], goal[key], u);
     now.ink = now.ink.map((c, i) => mix(c, goal.ink[i], u));
-    // Without motion, a new picture is needed only if something else has changed.
-    const state = calm.matches ? [scrollY, w, h, document.body.scrollHeight, told].join() : '';
-    if (!calm.matches || state !== drawn) { draw(time); drawn = state; }
-    requestAnimationFrame(frame);
+    for (const p of parts) {
+      if (!p.seen) continue;
+      p.g.setTransform(p.dots, 0, 0, p.dots, 0, 0);
+      p.g.clearRect(0, 0, p.w, p.h);
+      p.g.lineJoin = p.g.lineCap = 'round';
+      p.draw(p);
+    }
   }
-  addEventListener('resize', resize);
-  resize();
   requestAnimationFrame(frame);
+  document.fonts?.ready.then(() => { for (const p of parts) resize(p); fresh = true; });
   return { follow(f) { ask = f; } };
 }
