@@ -25,7 +25,7 @@ Time to build one frame. Measured with commit `33fd782`; since then only the sid
 
 ### Chrome 159
 
-Window 1606 × 1279, device pixel ratio 1. "Gap" is the time between two frames; 10 ms is the least a 100 Hz display allows. The last column is a single run without [`bands.js`](../examples/flow/web/bands.js), in which every other part is the same.
+Window 1606 × 1279, device pixel ratio 1. "Gap" is the time between two frames; 10 ms is the least a 100 Hz display allows. The last column is a single run without [`bands.js`](../pkg/clotho/web/bands.js), in which every other part is the same.
 
 | Scenario | Gap, mean | Gap, 95th percentile | Frames in 10 s | Frames without `bands.js` |
 |---|---|---|---|---|
@@ -228,8 +228,8 @@ Not tested yet: a trackpad pinch by hand, the shortcuts with Cmd in Chrome on a 
 | A button or field below another node still reacts, because `ui` does not count a plain box as a cover | Every node has an invisible box underneath that takes presses, which is also what gets the focus |
 | While a button is down, `ui` reports places as if the pressed box had not moved | The canvas remembers where its corner was at the press |
 | The focus arrives before the press that caused it, and does not say so | The view follows the focus a millisecond later, and not at all if a press came in between |
-| The browser adapter drops modifier keys, Delete, Backspace and shortcuts | [`app.js`](../examples/flow/web/app.js) adds them in front of the unchanged adapter |
-| In the browser, a text stays on one line, and a change of the state without an input is not drawn | The example breaks the notice in its sidebar itself, and `app.js` sends a resize after opening a file |
-| The browser adapter draws twice per wheel event | `app.js` hands all wheel events of a frame on as one movement |
-| Text fields in the browser are HTML inputs with one font size and color, and lie on top of everything | `app.js` lets them follow the zoom and the theme, and cuts away what other nodes cover. The proportions are those of the example, so another program has to adapt them |
-| The browser adapter copies the whole picture once per drawing layer, and `ui` creates far too many layers when many labels are visible, because it remembers only 16 boxes per layer | [`bands.js`](../examples/flow/web/bands.js) moves everything to the lowest layer that keeps the picture: 53 layers became 1 in the test graph, and 16 screenshots with and without it are identical |
+| The browser adapter drops modifier keys, Delete, Backspace and shortcuts | [`clotho.js`](../pkg/clotho/web/clotho.js) adds them in front of the unchanged adapter |
+| In the browser, a text stays on one line, and a change of the state without an input is not drawn | The example breaks the notice in its sidebar itself, and `refresh` in `clotho.js` sends a resize after opening a file |
+| The browser adapter draws twice per wheel event | `clotho.js` hands all wheel events of a frame on as one movement |
+| Text fields in the browser are HTML inputs with one font size and color, and lie on top of everything | `clotho.js` lets them follow the zoom and the theme, and cuts away what other nodes cover. Another program can pass its own proportions |
+| The browser adapter copies the whole picture once per drawing layer, and `ui` creates far too many layers when many labels are visible, because it remembers only 16 boxes per layer | [`bands.js`](../pkg/clotho/web/bands.js) moves everything to the lowest layer that keeps the picture: 53 layers became 1 in the test graph, and 16 screenshots with and without it are identical |

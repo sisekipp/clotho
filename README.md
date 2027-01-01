@@ -86,9 +86,15 @@ fn add(mut s: State, name: str, x: f32) fails { clotho_core.BadNode } {
     ], name.clone())?
 }
 
-pub fn main() -> u8 {
+fn State.new() -> State fails { clotho_core.BadNode } {
     let s = State { flow: clotho.Flow.new<str, ()>(ui.Theme.dark()) }
-    try { add(mut s, "spin", 120.0)?; add(mut s, "weave", 420.0)? } catch { _ => return 1u8 }
+    add(mut s, "spin", 120.0)?
+    add(mut s, "weave", 420.0)?
+    s
+}
+
+pub fn main() -> u8 {
+    let s = State.new() catch { _ => return 1u8 }
     provide { ui.WindowHost } { ui.run("Hello Clotho", 800.0, 480.0, move s, draw, on) }
 }
 ```
@@ -219,8 +225,8 @@ s.flow.keys = clotho.Keys { delete: [ui.keys(.Char { ch: 'x' }, ui.Mods {})], se
 ```
 
 An empty list switches a command off, and keys that the canvas does not use reach your program. Hovering is off at first, because every
-movement of the pointer then costs time in a large graph. In the browser, [`app.js`](examples/flow/web/app.js) decides which keys with
-Cmd or Ctrl reach Blood at all, so add your own there.
+movement of the pointer then costs time in a large graph. In the browser, [`clotho.js`](pkg/clotho/web/clotho.js) decides which keys with
+Cmd or Ctrl reach Blood at all, so name your own there: `start({ shortcuts: ['Mod+d'] })`.
 
 ### Keyboard and screen reader
 
@@ -383,7 +389,7 @@ Every pull request runs the [tests](.github/workflows/tests.yml). On your own ma
 ```sh
 blood test
 bash examples/flow/web/build.sh && node examples/flow/web/replay.mjs    # the browser version, same end state as the native one
-cd tests/browser && npm ci && npx playwright install chromium && npm test    # uses it with mouse and keyboard
+cd tests/browser && npm ci && npx playwright install && npm test        # uses it with mouse and keyboard, BROWSER=firefox elsewhere
 bash tests/window.sh                                                    # a window, only on Linux
 ```
 

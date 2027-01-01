@@ -59,13 +59,14 @@ export async function open(options = {}) {
           own.blood_free(at, count)
           return JSON.parse(text)
         }
+        if (rest[1] === 7) (globalThis.keys ??= []).push(rest[3]) // the keys that reach the program
         return own.step_surface(handle, ...rest)
       }
       return { module, instance: { exports: { ...own, step_surface } } }
     }
   })
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
-  await until('the first picture', () => page.evaluate(() => !!globalThis.readGraph && document.querySelectorAll('#access input').length === 3))
+  await until('the first picture', () => page.evaluate(() => !!globalThis.readGraph && document.querySelectorAll('#access input').length > 0))
 
   const { mouse, keyboard } = page
   const graph = () => page.evaluate(() => globalThis.readGraph())

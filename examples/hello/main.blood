@@ -41,8 +41,14 @@ fn add(mut s: State, name: str, x: f32) fails { clotho_core.BadNode } {
     ], name.clone())?
 }
 
-pub fn main() -> u8 {
+fn State.new() -> State fails { clotho_core.BadNode } {
     let s = State { flow: clotho.Flow.new<str, ()>(ui.Theme.dark()) }
-    try { add(mut s, "spin", 120.0)?; add(mut s, "weave", 420.0)? } catch { _ => return 1u8 }
+    add(mut s, "spin", 120.0)?
+    add(mut s, "weave", 420.0)?
+    s
+}
+
+pub fn main() -> u8 {
+    let s = State.new() catch { _ => return 1u8 }
     provide { ui.WindowHost } { ui.run("Hello Clotho", 800.0, 480.0, move s, draw, on) }
 }
