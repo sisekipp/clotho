@@ -3,8 +3,9 @@
 // WebGPU draws the shapes, a 2D canvas draws the text. If a shape comes after a text, the host copies the
 // whole WebGPU canvas into the text canvas, once per band. Blood starts a new band when a shape seems to
 // cover an earlier text, but it remembers only 16 boxes per band and merges the others into them. With
-// hundreds of nodes that finds overlaps where there are none. Here every shape and text gets the lowest
-// band that keeps it above everything it really covers.
+// hundreds of nodes that finds overlaps where there are none. Here every shape gets the lowest band that
+// keeps it above everything it really covers, and every text the highest that keeps it below everything
+// that covers it. If no shape covers a text, all texts end up above all shapes, and nothing is copied.
 import { STRIDE, QUAD, RUN, STROKE, CLIP, STROKE_KIND, QUAD_CLIP_INDEX, QUAD_OVERLAY, RUN_BANDED, RUN_CLIP_INDEX, RUN_OVERLAY, NO_CLIP } from './abi.js'
 
 const QUADS = 0, STROKES = 1, RUNS = 2 // the order inside a band
@@ -101,28 +102,64 @@ export function settle(buffer, quads, strokes, runs, clips) {
     for (let i = 0; i < n; i++) order[first[bands[i]]++] = i
 
     const cells = new Map()
+    const around = (i, visit) => {
+      const x0 = left[i], y0 = top[i], x1 = right[i], y1 = bottom[i]
+      if (!(x1 > x0 && y1 > y0)) return
+      const cx1 = Math.floor(x1 / CELL), cy1 = Math.floor(y1 / CELL)
+      for (let cy = Math.floor(y0 / CELL); cy <= cy1; cy++) for (let cx = Math.floor(x0 / CELL); cx <= cx1; cx++) visit(cy * 65536 + cx)
+    }
+    const covers = (i, j) => left[i] < right[j] && right[i] > left[j] && top[i] < bottom[j] && bottom[i] > top[j]
+    const change = (i, band) => {
+      bands[i] = band
+      const flags = u32(flagsAt[i])
+      if (kinds[i] === RUNS) data.setUint32(flagsAt[i], (flags & ~255) | band, true)
+      else data.setUint32(flagsAt[i], (flags & ~0xff00) | band << 8, true)
+    }
+
+    // A text without a clip may come without a band. Then four zeros stand where the band belongs.
+    const roomForBand = i => {
+      const clip = flagsAt[i] - 4, align = clip - RUN.clip + RUN.align, bits = data.getUint8(align)
+      if (bits & RUN_CLIP_INDEX) return (bits & RUN_BANDED) !== 0
+      if (u32(clip) || u32(clip + 4) || u32(clip + 8) || u32(clip + 12)) return false
+      data.setUint8(align, bits | RUN_CLIP_INDEX | RUN_BANDED)
+      data.setUint32(clip, NO_CLIP, true)
+      return true
+    }
+
+    let highest = 0 // the last band with a shape
     for (const i of order) {
-      const x0 = left[i], y0 = top[i], x1 = right[i], y1 = bottom[i], kind = kinds[i]
-      if (!(x1 > x0 && y1 > y0)) continue
-      const cx0 = Math.floor(x0 / CELL), cx1 = Math.floor(x1 / CELL), cy0 = Math.floor(y0 / CELL), cy1 = Math.floor(y1 / CELL)
+      const kind = kinds[i]
       let band = 0
-      for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
-        const key = cy * 65536 + cx
+      around(i, key => {
         const cell = cells.get(key)
-        if (!cell) { cells.set(key, [i]); continue }
+        if (!cell) { cells.set(key, [i]); return }
         for (const j of cell) {
-          if (bands[j] < band || !(x0 < right[j] && x1 > left[j] && y0 < bottom[j] && y1 > top[j])) continue
+          if (bands[j] < band || !covers(i, j)) continue
           const above = kinds[j] < kind || (kinds[j] === kind && index[j] < index[i])
           band = Math.max(band, bands[j] + (above ? 0 : 1))
         }
         cell.push(i)
-      }
-      // Never above Blood's own band, which is a correct one.
-      if (band >= bands[i]) continue
-      bands[i] = band
-      const flags = u32(flagsAt[i])
-      if (kind === RUNS) data.setUint32(flagsAt[i], (flags & ~255) | band, true)
-      else data.setUint32(flagsAt[i], (flags & ~0xff00) | band << 8, true)
+      })
+      // Never above Blood's own band, which is a correct one. What is cut away completely keeps its band.
+      if (right[i] > left[i] && bottom[i] > top[i] && band < bands[i]) change(i, band)
+      if (kind !== RUNS) highest = Math.max(highest, bands[i])
+    }
+
+    // From the last text to the first, so that the texts above one have their band already.
+    const rank = new Uint32Array(n)
+    for (let k = 0; k < n; k++) rank[order[k]] = k
+    for (let k = n - 1; k >= 0; k--) {
+      const i = order[k]
+      if (kinds[i] !== RUNS || !roomForBand(i)) continue
+      let band = highest
+      around(i, key => {
+        for (const j of cells.get(key)) {
+          if (rank[j] <= k || bands[j] > band || !covers(i, j)) continue
+          // In the same band texts come after shapes, and in the order of the list.
+          band = Math.min(band, kinds[j] === RUNS && index[j] > index[i] ? bands[j] : bands[j] - 1)
+        }
+      })
+      if (band > bands[i]) change(i, band)
     }
   }
 }
