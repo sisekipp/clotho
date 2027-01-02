@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Copying a WebGPU canvas several times in a frame</title>
+<canvas id="g" width="64" height="64"></canvas><canvas id="t" width="64" height="64"></canvas><pre id="o"></pre>
+<script type="module">
+// Draws red, copies it, draws green, copies it, clears. Each copy goes to its own place in the 2D canvas.
+const o = document.getElementById('o'), g = document.getElementById('g'), t = document.getElementById('t')
+const result = { agent: navigator.userAgent, runs: {} }
+try {
+  const device = await (await navigator.gpu.requestAdapter()).requestDevice()
+  const gpu = g.getContext('webgpu'); gpu.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'premultiplied' })
+  const two = t.getContext('2d')
+  const fill = (view, c) => { const e = device.createCommandEncoder(); e.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', clearValue: c, storeOp: 'store' }] }).end(); device.queue.submit([e.finish()]) }
+  const frame = () => new Promise(requestAnimationFrame)
+  for (const [name, flush, clear] of [['plain', false, true], ['without clearing', false, false], ['flush', true, true]]) {
+    await frame(); await frame(); two.clearRect(0, 0, 64, 64)
+    const view = gpu.getCurrentTexture().createView()
+    fill(view, [1, 0, 0, 1]); two.drawImage(g, 0, 0, 32, 64); if (flush) two.getImageData(0, 0, 1, 1)
+    fill(view, [0, 1, 0, 1]); two.drawImage(g, 32, 0, 32, 64); if (flush) two.getImageData(0, 0, 1, 1)
+    if (clear) fill(view, [0, 0, 0, 0])
+    await frame()
+    result.runs[name] = [[...two.getImageData(8, 32, 1, 1).data], [...two.getImageData(48, 32, 1, 1).data]]
+  }
+} catch (e) { result.error = String(e) }
+o.textContent = JSON.stringify(result, null, 1)
+await fetch('/report', { method: 'POST', body: JSON.stringify(result) })
+</script>
