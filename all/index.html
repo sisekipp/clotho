@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clotho</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #101012; color: #edeef0; font: 13px system-ui, sans-serif }
+  #surface { position: relative; width: 100%; height: 100%; overflow: hidden; user-select: none; touch-action: none; outline: none }
+  canvas, #access, #access-overlay, :is(#access, #access-overlay) button { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+  :is(#access, #access-overlay) button { background: none; border: 0; padding: 0; color: transparent }
+  #surface.light input { color: #18181b !important; caret-color: #18181b !important }
+  #said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%) }
+  #error, #bench { position: fixed; left: 12px; bottom: 12px; margin: 0; padding: 8px 12px; border-radius: 6px; background: #000c; white-space: pre-wrap }
+  #error { color: #ffb6b5 }
+</style>
+<div id="surface" data-capture-scroll="true" role="group" aria-label="Clotho example">
+  <canvas id="back" aria-hidden="true"></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+  <div id="access"></div>
+</div>
+<p id="said" role="status"></p>
+<p id="error" role="alert" hidden></p>
+<pre id="bench" hidden></pre>
+<script type="module" src="app.js"></script>
+</html>
